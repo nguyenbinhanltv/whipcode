@@ -1,13 +1,13 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.10.0.schema.json
 PackageIdentifier: nguyenbinhanltv.ClaudeWhipper
-PackageVersion: 0.6.0
+PackageVersion: 0.7.0
 InstallerType: nullsoft
 Scope: user
 UpgradeBehavior: install
 ReleaseDate: 2026-12-24
 Installers:
 - Architecture: x64
-  InstallerUrl: https://github.com/nguyenbinhanltv/whipcode/releases/download/v0.6.0/claude-whipper-0.6.0-win-x64.exe
-  InstallerSha256: B35BFF59925C265DE580EE3666C85A88209535CCA1AB9E69BE878C5B8B7BFE90
+  InstallerUrl: https://github.com/nguyenbinhanltv/whipcode/releases/download/v0.7.0/claude-whipper-0.7.0-win-x64.exe
+  InstallerSha256: FFCFBDF6879911921318F492116A7E8413FE3DE6A46934310FAA5A1B5B7F895A
 ManifestType: installer
 ManifestVersion: 1.10.0
