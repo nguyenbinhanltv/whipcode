@@ -3,6 +3,7 @@ import {
   SCENE_HEIGHT,
   type Worker,
   type Mark,
+  type Mode,
   type OverlayEvent,
   type Usage,
   type Weapon,
@@ -39,6 +40,13 @@ const BANNER_FOR = 5;
 const DESK_OFFSETS = [0, -140, -256] as const;
 /** The least room the whip needs between the dev and the nearest desk. */
 const AISLE = 60;
+
+const MODE_TEXTS: Record<Mode, Text> = {
+  plan: 'plan mode',
+  edits: 'edits without asking',
+  auto: 'auto mode',
+  bypass: 'asks for nothing',
+};
 
 /** One line in the list of sessions. */
 export interface SessionRow {
@@ -137,12 +145,15 @@ export class Scene implements Room {
   }
 
   private row(status: AgentStatus): SessionRow {
-    const { agent, session, canOpen, mark, name, project, context } = status;
+    const { agent, session, canOpen, mark, name, branch, mode, context } = status;
+    const project = status.nick ?? status.project;
     const { language } = this;
     const doing =
       describe(status, this) ?? say(language, status.state === 'idle' ? 'resting' : status.state);
-    const text = context === null ? doing : say(language, '{0}, {1}% full', doing, context);
-    return { agent, session, canOpen, mark, name: project ?? name ?? agent, text };
+    const known = context === null ? doing : say(language, '{0}, {1}% full', doing, context);
+    const text = mode ? `${known}, ${say(language, MODE_TEXTS[mode])}` : known;
+    const title = project ?? name ?? agent;
+    return { agent, session, canOpen, mark, name: branch ? `${title} (${branch})` : title, text };
   }
 
   mark(row: SessionRow, mark: Mark | null): void {
@@ -168,6 +179,10 @@ export class Scene implements Room {
   }
 
   // -- Room -----------------------------------------------------------------
+
+  get limitEnds(): number | null {
+    return this.gauges.resetOf();
+  }
 
   get overclocked(): boolean {
     return this.combo >= OVERCLOCK_AT;
@@ -255,12 +270,14 @@ export class Scene implements Room {
   }
 
   private enter(event: OverlayEvent, state: BaseState): void {
+    const slept = this.deskOf(event)?.status?.problem === 'limit';
     const shown = this.board.report(event, state, event.label ?? null);
     this.particles.clearSnores();
     this.seatEveryone();
     if (event.mark === 'muted') return;
     this.chatter.hear(event);
     const at = this.deskOf(event);
+    if (slept && event.newTurn) at?.say('Good morning!');
     const x = BOT_X + (at ?? this.desks[0]).offset;
     if (state === 'idle' && event.label) {
       this.sfx.ask();
@@ -270,6 +287,8 @@ export class Scene implements Room {
       const { body, light } = BOT_COLORS[event.agent];
       if (shown) this.particles.confetti(x, 46, 45);
       else this.particles.confetti(x, 46, 24, [body, light, '#ffffff']);
+    } else if (state === 'idle' && event.background) {
+      this.sfx.simmer();
     } else if (state === 'error' && shown) {
       this.sfx.error();
       this.particles.soot(x, 42, 9);

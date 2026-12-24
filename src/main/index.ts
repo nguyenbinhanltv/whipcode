@@ -26,9 +26,11 @@ import {
 } from '../shared/types';
 import { say as translate, sayLabel, type Language } from '../shared/strings';
 import { Countdown } from './countdown';
+import { Connections } from './connections';
 import { checkForUpdates, connectAgent, removePack, saveReplay, type Say } from './dialogs';
 import { HookInstaller, TARGETS } from './hook-installer';
 import { startHookServer, type HookServer } from './hook-server';
+import { TEST_SESSION } from './hook-test';
 import { HostApps } from './host-apps';
 import { Journal } from './journal';
 import { registerWhipHotkey, unregisterHotkeys } from './hotkey';
@@ -38,6 +40,7 @@ import { RecentMap } from './recent';
 import { Reminders, isQuestion, type ReminderKind } from './reminders';
 import { ACHIEVEMENTS, Stats } from './stats';
 import { Store, resolvePort, type StoreData } from './store';
+import { SessionNames } from './session-names';
 import { SettingsWindow } from './settings-window';
 import { AppTray } from './tray';
 import { OverlayWindow } from './window';
@@ -49,6 +52,8 @@ import { OverlayWindow } from './window';
 const MIN_WHIP_INTERVAL_MS = 80;
 /** How often to look whether a quiet hour has begun or ended. */
 const CLOCK_MS = 20_000;
+/** How long the bot of a connection test stays after it has cheered. */
+const TEST_LINGERS_MS = 6000;
 
 const toUrl = (png: Buffer): string => `data:image/png;base64,${png.toString('base64')}`;
 
@@ -70,6 +75,10 @@ function loadSheets(packs: Packs, pack: string): SpriteSources {
     }),
   ) as SpriteSources;
 }
+
+/** A question, or a problem that keeps the session from going on. */
+const needsYou = (event: OverlayEvent): boolean =>
+  isQuestion(event) || (event.problem !== undefined && event.problem !== 'blocked');
 
 async function main(): Promise<void> {
   await app.whenReady();
@@ -102,6 +111,9 @@ async function main(): Promise<void> {
 
   const hosts = new HostApps();
   const marks = new RecentMap<Mark>();
+  const names = new SessionNames();
+  const connections = new Connections(installer, () => settingsWindow.refresh());
+  let portTaken: number | null = null;
   const journal = new Journal(join(app.getPath('userData'), 'journal.json'), () =>
     store.get('journal'),
   );
@@ -109,7 +121,8 @@ async function main(): Promise<void> {
   /** Tells you what a session needs while the overlay is hidden and cannot. */
   const notify = (event: OverlayEvent, kind: ReminderKind = 'question'): void => {
     if (!Notification.isSupported()) return;
-    const { agent, name, project, label } = event;
+    const { agent, name, label } = event;
+    const project = event.nick ?? event.project;
     const who = agent === 'other' ? (name ?? agent) : TARGETS[agent].name;
     const news =
       kind === 'silence'
@@ -162,15 +175,16 @@ async function main(): Promise<void> {
     // A whip is momentary, so it never replaces the state a reload should restore.
     if (event.state !== 'whip') {
       const key = `${event.agent}/${event.session}`;
-      const lasting = event.state === 'working' || isQuestion(event) || event.problem;
-      if (lasting) lastEvents.set(key, event);
-      else lastEvents.delete(key);
+      const lasting = event.state === 'working' || isQuestion(event) || event.background;
+      if (lasting || needsYou(event)) lastEvents.set(key, event);
+      // After a failed tool, the session goes on with whatever it was doing.
+      else if (event.state !== 'error' || event.turnOver) lastEvents.delete(key);
     }
     send(IPC.event, event);
+    if (event.session === TEST_SESSION) return;
     reminders.hear(event);
     journal.hear(event);
-    const wanted = (isQuestion(event) || event.problem) && event.mark !== 'muted';
-    if (wanted && !overlay.visible) notify(event);
+    if (needsYou(event) && event.mark !== 'muted' && !overlay.visible) notify(event);
     if (event.state === 'done') {
       stats.finish(event.agent);
       refreshTray();
@@ -235,9 +249,8 @@ async function main(): Promise<void> {
       version: app.getVersion(),
       hotkeyActive,
       openAtLogin: openAtLogin(),
-      hooks: Object.fromEntries(
-        AGENTS.map((agent) => [agent, { name: TARGETS[agent].name, status: installer.status(agent) }]),
-      ) as SettingsPayload['hooks'],
+      hooks: connections.all,
+      portTaken,
       packs: packs.list(),
       statusLineTaken: installer.statusLineTaken,
       deadline: countdown.endsAt,
@@ -260,7 +273,7 @@ async function main(): Promise<void> {
     },
     countDown,
     saveReplay: () => send(IPC.captureReplay, null),
-    openSettings: () => settingsWindow.open(),
+    openSettings: (section) => settingsWindow.open(section),
     checkForUpdates: () => void checkForUpdates(say),
     quit: () => app.quit(),
   });
@@ -370,6 +383,15 @@ async function main(): Promise<void> {
   ipcMain.on(IPC.settingsConnect, (event, agent: unknown) => {
     if (fromSettings(event) && AGENTS.includes(agent as Agent)) connect(agent as Agent);
   });
+  ipcMain.on(IPC.settingsTest, (event, agent: unknown) => {
+    if (!fromSettings(event) || !AGENTS.includes(agent as Agent)) return;
+    if (!overlay.visible) overlay.show();
+    void connections.test(agent as Agent).then(() => {
+      // The bot has had its moment by then.
+      const over = { agent: agent as Agent, session: TEST_SESSION, state: 'idle', gone: true } as const;
+      setTimeout(() => broadcast(over), TEST_LINGERS_MS);
+    });
+  });
   ipcMain.on(IPC.settingsCountDown, (event, minutes: unknown) => {
     if (fromSettings(event)) countDown(minutes);
   });
@@ -419,7 +441,9 @@ async function main(): Promise<void> {
 
   try {
     hookServer = await startHookServer(port, (event, hostApp) => {
+      if (connections.hear(event)) return broadcast(event);
       if (process.platform === 'darwin') hosts.remember(event, hostApp);
+      const nick = names.nick(event);
       // A mark on a session holds for its subagents as well.
       const key = `${event.agent}/${event.session.split('/')[0]}`;
       const mark = marks.get(key);
@@ -427,6 +451,7 @@ async function main(): Promise<void> {
       else if (mark) marks.set(key, mark);
       broadcast({
         ...event,
+        ...(nick ? { nick } : {}),
         ...(hosts.has(event) ? { canOpen: true } : {}),
         ...(mark ? { mark } : {}),
       });
@@ -440,6 +465,7 @@ async function main(): Promise<void> {
   } catch (error) {
     // The overlay is still useful without hooks, so say so in the tray and carry on.
     const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'EADDRINUSE') portTaken = port;
     hookStatus = () =>
       code === 'EADDRINUSE' ? say('Hooks off: port {0} in use', port) : say('Hooks off: see log');
     console.error(`[hooks] could not listen on port ${port}:`, error);

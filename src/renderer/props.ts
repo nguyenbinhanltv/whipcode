@@ -1,4 +1,4 @@
-import type { Activity, Problem, TaskCount, Weapon } from '../shared/types';
+import type { Activity, Mode, Problem, TaskCount, Weapon } from '../shared/types';
 import type { AgentStatus } from './agents';
 import { drawOutlinedText, drawSmallText, smallTextWidth } from './font';
 import { BOT_COLORS } from './bot-art';
@@ -209,6 +209,24 @@ const PROBLEM_ART: Record<Problem, { rows: Bitmap; palette: Palette }> = {
     ],
     palette: { w: '#ffffff', g: '#b9c0d4', y: '#ffd166' },
   },
+  // No entry.
+  blocked: {
+    rows: [
+      '....rrrrr....',
+      '..rrrrrrrrr..',
+      '.rrrrrrrrrrr.',
+      '.rrrrrrrrrrr.',
+      'rrrrrrrrrrrrr',
+      'rrwwwwwwwwwrr',
+      'rrwwwwwwwwwrr',
+      'rrrrrrrrrrrrr',
+      '.rrrrrrrrrrr.',
+      '.rrrrrrrrrrr.',
+      '..rrrrrrrrr..',
+      '....rrrrr....',
+    ],
+    palette: { r: '#e02b3c', w: '#ffffff' },
+  },
 };
 
 export function drawProblem(ctx: Ctx, problem: Problem, time: number): void {
@@ -244,6 +262,52 @@ export function drawMug(ctx: Ctx): void {
   box(ctx, 97, 72, 7, 1, '#5b3a22');
   box(ctx, 105, 74, 1, 3, '#ffffff');
   box(ctx, 99, 74, 3, 3, '#e02b3c');
+}
+
+/** A pot on a camping stove, for commands that go on in the background. */
+export function drawPot(ctx: Ctx, time: number): void {
+  const rattle = Math.floor(time * 4) % 3 === 0 ? 1 : 0;
+  box(ctx, 95, 68, 13, 11, INK);
+  box(ctx, 92, 71, 19, 2, INK);
+  box(ctx, 96, 70, 11, 6, '#9aa0b0');
+  box(ctx, 96, 70, 3, 6, '#c4c9d8');
+  box(ctx, 95, 67 - rattle, 13, 3, INK);
+  box(ctx, 96, 68 - rattle, 11, 1, '#d8dcea');
+  box(ctx, 100, 65 - rattle, 3, 2, INK);
+  const flame = Math.floor(time * 6) % 2;
+  for (let i = 0; i < 4; i++) {
+    box(ctx, 97 + i * 3 - flame, 77, 2, 2, i % 2 === flame ? '#4da3ff' : '#ff8a3d');
+  }
+}
+
+const MODE_ART: Record<Mode, { rows: Bitmap; palette: Palette }> = {
+  // A blueprint.
+  plan: {
+    rows: ['bbbbbbb', 'bwwwbwb', 'bwbwbwb', 'bwwwbbb', 'bbbbbwb', 'bwwwwwb', 'bbbbbbb'],
+    palette: { b: '#2f6fd0', w: '#ffffff' },
+  },
+  // A pencil.
+  edits: {
+    rows: ['.....pp', '....ypp', '...yyy.', '..yyy..', '.yyy...', 'wyy....', 'kw.....'],
+    palette: { p: '#ff8a94', y: '#ffd166', w: '#ffe9c8', k: '#5b3a22' },
+  },
+  // Fast forward.
+  auto: {
+    rows: ['g..g...', 'gg.gg..', 'ggggggg', 'ggggggg', 'ggggggg', 'gg.gg..', 'g..g...'],
+    palette: { g: '#5ad19a' },
+  },
+  // Nobody is asked: a warning light.
+  bypass: {
+    rows: ['..rrr..', '.rwrrr.', '.rwrrr.', '.rrrrr.', '.rrrrr.', 'kkkkkkk', 'kkkkkkk'],
+    palette: { r: '#ff4d4d', w: '#ffd6d6', k: '#c4c9d8' },
+  },
+};
+
+/** What the session may do without asking, as a sticker on the front of the desk. */
+export function drawMode(ctx: Ctx, mode: Mode, time: number, calm: boolean): void {
+  const { rows, palette } = MODE_ART[mode];
+  const dimmed = mode === 'bypass' && !calm && Math.floor(time * 1.5) % 2 === 1;
+  plot(ctx, rows, dimmed ? { ...palette, r: '#9c2430', w: '#c4606a' } : palette, 149, 84);
 }
 
 export function drawLamp(ctx: Ctx): void {
@@ -314,8 +378,9 @@ export function drawRack(
   }
 }
 
-function lightColor({ agent, state }: AgentStatus, time: number, index: number): string {
+function lightColor({ agent, state, background }: AgentStatus, time: number, index: number): string {
   const { light, body } = BOT_COLORS[agent];
+  if (state === 'idle' && background > 0) return '#ff8a3d';
   switch (state) {
     case 'idle': // Waiting for you.
       return Math.floor(time * 5) % 2 === 0 ? '#ffffff' : '#ffd166';

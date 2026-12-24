@@ -85,6 +85,13 @@ Run `pnpm dist` on the system you are building for.
 - **Tasks:** when Claude Code keeps a list of tasks, a flip chart shows how many are done.
 - **Journal:** the menu shows how long agents worked on each project, today and in the last 7 days, and how long
   they waited for you.
+- **Who is who:** a session is called after its project. A second session in the same project is `shop 2`, a worktree
+  shows its name on a tab of its own, and a session you named yourself keeps that name.
+- **Background commands:** when Claude Code stops while a command it started goes on, the bot watches a pot on a stove. It
+  celebrates when everything is done.
+- **What it may do:** a sticker on the desk shows the permission mode: a blueprint for plan mode, a pencil when edits are
+  accepted, a green arrow for auto mode, and a red light when it asks for nothing.
+- **Out of usage:** the bot sleeps when the usage limit is reached, and wakes up when Claude Code goes on.
 - **Questions you missed:** you hear a chime again after 1 and 5 minutes. While the overlay is hidden, you
   get a system notification instead.
 - **Go to the session (macOS):** click the speech bubble or a line in the list of sessions, and the app the
@@ -116,7 +123,7 @@ The menu itself has the most used settings:
 | Save the Last Seconds as GIF... | See above                                                          |
 | Reminders       | Open questions, and how long a silence may last                                    |
 | Shortcut        | A few key combinations, or none                                                    |
-| Connect Agents  | Adds or removes the hooks, see below                                               |
+| Connect Agents  | Adds, removes and checks the hooks, see below                                      |
 | Stats           | Whips, coffees and achievements, kept on this computer only                        |
 | Journal         | Time per project, and a switch to turn the journal off                             |
 | Open at Login   | Only in the installed app                                                          |
@@ -147,14 +154,18 @@ is not valid JSON is left alone.
 **By hand:** merge the hook file into the target. If you already have hooks for the same events, add these
 entries to the existing lists instead of replacing them. On Windows, `~` is `%USERPROFILE%`.
 
+**Nothing happens?** Choose **Connect Agents > Check the Connection...** It shows when each agent last reported in and
+what is in the way. **Test** runs the hooks of an agent the way the agent does: a bot called `TEST` should come, work for a
+moment and celebrate.
+
 Every session is followed separately. A session keeps its desk while it is busy. If there are not enough
 desks, the ones that need you come first, then the ones that are working; with a single desk, busy sessions
 take turns. One without a desk still gets confetti in its agent's colour when it finishes. A question such as `Allow Bash?` stays until the tool you approved has finished, because
 agents do not report the approval itself.
 
 The hooks pass their hook data, which includes commands and file contents, to the overlay on your
-machine. It reads only the names of the event, the tool and the working folder, the ids of the session and its
-tasks, and status flags. If you turn on context and limits, it also reads those percentages and when they reset. It does not store or log the rest. The journal keeps folder names and times for 30 days,
+machine. It reads only the names of the event, the tool, the working folder and the session, the ids of the session and its
+tasks, the permission mode, how many commands run in the background, and status flags. If you turn on context and limits, it also reads those percentages and when they reset. It does not store or log the rest. The journal keeps folder names and times for 30 days,
 in a file on your computer. On macOS the hooks also say which app the session runs
 in, so that a click can bring it to the front. If the overlay is closed, the hooks do nothing.
 
@@ -174,10 +185,15 @@ If the menu says `update...`, the hooks are from an earlier version or another p
 | `PostToolUseFailure`         | Smokes for a few seconds, then carries on                   |
 | `StopFailure`                | Smokes and says why: `Limit reached`, `Please sign in`, `Server error`... |
 | `PermissionRequest`          | Waits with `Allow Bash?`, `Approve the plan?` or `Question for you` |
-| `Notification`               | Waits with `Question for you` for an MCP question, else rests |
-| `Stop`                       | Celebrates, with the time it took                           |
+| `PermissionDenied`           | A stop sign and `Denied: Bash`, when auto mode refuses a command. Then carries on |
+| `Notification`               | Waits when an MCP server, an agent in the background or a usage limit that is over needs you |
+| `Stop`                       | Celebrates, with the time it took, or watches the pot       |
+| `Interrupt`                  | Rests at once after you press Esc                           |
 | `SubagentStop`, `SessionEnd` | Stops following that subagent or session                    |
 | `TaskCreated`, `TaskCompleted` | Counts on the flip chart                                  |
+
+`PermissionDenied` and `Interrupt` need Claude Code 2.1.335 or newer. Older versions say that they do not know them and
+use the others.
 
 The hooks run in the background (`"async": true`, except `SessionEnd`) with a 1-second limit and ignore
 failures, so they do not slow Claude Code down or block it when the overlay is closed. Grok also runs the hooks in
@@ -304,7 +320,8 @@ To use your own characters, see [`assets/README.md`](assets/README.md).
 
 - `src/main/`: window, tray, hotkey, hook server and settings. `agent-hooks.ts` translates each agent's
   hooks, `hook-installer.ts` writes them, `settings-window.ts` and `dialogs.ts` talk to you, `packs.ts` keeps your own
-  characters, `countdown.ts`, `reminders.ts`, `journal.ts` and `stats.ts` do what their names say
+  characters, `connections.ts` and `hook-test.ts` check the hooks,
+  `session-names.ts` tells sessions apart, `countdown.ts`, `reminders.ts`, `journal.ts` and `stats.ts` do what their names say
 - `src/preload/`: the only bridges between the two sides, one for each window
 - `src/renderer/`: `scene.ts` (brings everything together), `agents.ts` (which session gets a desk), `desk.ts`
   (a bot and its desk), `whip.ts` (the whip and its curve), `stage.ts` (positions), `sprites.ts` (sprite sheets),

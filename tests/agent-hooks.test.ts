@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { homedir } from 'node:os';
 import { test } from 'node:test';
 import { AgentHooks, readUsage } from '../src/main/agent-hooks';
-import type { Agent } from '../src/shared/types';
+import type { Agent, OverlayEvent } from '../src/shared/types';
 
 /** "state" or "state:label", or null when the overlay should not change. */
 function show(agent: Agent, payload: object | string, event?: string): string | null {
@@ -292,4 +292,85 @@ test('a status line without numbers says nothing', () => {
     assert.deepEqual(readUsage(body), none, body);
   }
   assert.equal(readUsage('not json'), null);
+});
+
+test('commands that go on in the background are neither a cheer nor a question', () => {
+  const hooks = new AgentHooks();
+  const send = (hook_event_name: string, now: number, rest = {}): OverlayEvent | undefined =>
+    hooks.read('claude', undefined, JSON.stringify({ hook_event_name, session_id: 's', ...rest }), now)[0];
+  const shell = { id: 'b1', type: 'shell', status: 'running', description: 'x', command: 'secret' };
+  const stopped = send('Stop', 1000, { background_tasks: [shell, { ...shell, id: 'b2' }] });
+  assert.equal(stopped?.state, 'idle');
+  assert.equal(stopped?.label, undefined);
+  assert.equal(stopped?.background, 2);
+  assert.ok(!JSON.stringify(stopped).includes('secret'));
+  // The tool that started it reports late, and a minute later Claude says that it is idle.
+  assert.equal(send('PostToolUse', 1200, { tool_name: 'Bash' }), undefined);
+  assert.equal(send('Notification', 61_000, { notification_type: 'idle_prompt' }), undefined);
+  // When the command is over, Claude goes on by itself, and then it is really done.
+  assert.equal(send('UserPromptSubmit', 90_000)?.background, undefined);
+  assert.equal(send('Stop', 95_000, { background_tasks: [] })?.state, 'done');
+});
+
+test('subagents and finished tasks do not count as background commands', () => {
+  const stop = (...background_tasks: object[]): string | null =>
+    show('claude', { hook_event_name: 'Stop', session_id: 's', background_tasks });
+  assert.equal(stop({ type: 'subagent', status: 'running' }), 'done');
+  assert.equal(stop({ type: 'shell', status: 'completed' }), 'done');
+  assert.equal(stop({ type: 'monitor' }), 'idle');
+  assert.equal(show('claude', { hook_event_name: 'Stop', background_tasks: 'many' }), 'done');
+});
+
+test('a worktree is shown as a part of its project', () => {
+  const place = (cwd: string): string => {
+    const [event] = new AgentHooks().read('claude', 'PreToolUse', JSON.stringify({ cwd }));
+    return [event?.project, event?.branch].filter(Boolean).join(' @ ');
+  };
+  assert.equal(place('/Users/x/dev/shop/.claude/worktrees/fix-login'), 'shop @ fix-login');
+  assert.equal(place('/Users/x/dev/shop/.claude/worktrees/fix-login/src/ui'), 'shop @ fix-login');
+  assert.equal(place('C:\\dev\\shop\\.claude\\worktrees\\fix-login'), 'shop @ fix-login');
+  assert.equal(place('/Users/x/.cursor/worktrees/shop/k3x'), 'shop @ k3x');
+  assert.equal(place('/Users/x/.codex/worktrees/4f1a/shop'), 'shop');
+  // Folders that only look like one.
+  assert.equal(place('/Users/x/worktrees/shop'), 'shop');
+  assert.equal(place('/Users/x/dev/.claude'), '.claude');
+  assert.equal(place('/.claude/worktrees'), 'worktrees');
+});
+
+test('the title and the mode of a session stay until they change', () => {
+  const hooks = new AgentHooks();
+  const send = (hook_event_name: string, rest = {}): string => {
+    const body = JSON.stringify({ hook_event_name, session_id: 's', ...rest });
+    const [event] = hooks.read('claude', undefined, body);
+    return `${event?.title ?? '-'} ${event?.mode ?? '-'}`;
+  };
+  assert.equal(send('UserPromptSubmit', { permission_mode: 'default' }), '- -');
+  assert.equal(send('UserPromptSubmit', { session_title: 'Sửa lỗi', permission_mode: 'plan' }), 'Sua loi plan');
+  assert.equal(send('PreToolUse', { tool_name: 'Read' }), 'Sua loi plan');
+  assert.equal(send('PreToolUse', { agent_id: 'a', permission_mode: 'bypassPermissions' }), 'Sua loi plan');
+  assert.equal(send('PreToolUse', { permission_mode: 'acceptEdits' }), 'Sua loi edits');
+  assert.equal(send('Stop', { permission_mode: 'dontAsk' }), 'Sua loi -');
+  send('SessionEnd');
+  assert.equal(send('UserPromptSubmit'), '- -');
+});
+
+test('a refused command is said, and the turn goes on', () => {
+  const [event] = new AgentHooks().read(
+    'claude',
+    undefined,
+    JSON.stringify({ hook_event_name: 'PermissionDenied', tool_name: 'Bash', reason: 'secret' }),
+  );
+  assert.deepEqual([event?.state, event?.label, event?.problem], ['error', 'Denied: Bash', 'blocked']);
+  assert.equal(event?.turnOver, undefined);
+  assert.ok(!JSON.stringify(event).includes('secret'));
+});
+
+test('after a usage limit, a session goes on by itself or asks for you', () => {
+  const notify = (notification_type: string): string | null =>
+    show('claude', { hook_event_name: 'Notification', notification_type });
+  assert.equal(notify('quota_auto_resume_fired'), 'working:Thinking...');
+  assert.equal(notify('quota_auto_resume_stale'), 'idle:Limit is over');
+  assert.equal(notify('quota_auto_resume_disabled'), null);
+  assert.equal(notify('agent_needs_input'), 'idle:Need input!');
+  assert.equal(notify('agent_completed'), null);
 });

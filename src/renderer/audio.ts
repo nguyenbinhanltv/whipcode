@@ -351,6 +351,12 @@ export class Sfx {
     });
   }
 
+  /** The turn is over, but something still cooks: one soft note. */
+  simmer(): void {
+    if (this.tooSoon('done', CHIME_GAP_MS)) return;
+    this.play((ctx, out) => scheduleTap(ctx, out, ctx.currentTime + 0.02, 660, 0.12));
+  }
+
   error(): void {
     if (this.tooSoon('error', CHIME_GAP_MS)) return;
     this.play((ctx, out) => {

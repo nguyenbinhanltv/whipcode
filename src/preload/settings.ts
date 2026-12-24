@@ -6,9 +6,13 @@ const api: SettingsApi = {
   onUpdate: (listener) => {
     ipcRenderer.on(IPC.settingsPayload, (_event, payload: SettingsPayload) => listener(payload));
   },
+  onShow: (listener) => {
+    ipcRenderer.on(IPC.settingsShow, (_event, section: string) => listener(section));
+  },
   change: (changes) => ipcRenderer.send(IPC.settingsChange, changes),
   act: (action) => ipcRenderer.send(IPC.settingsAct, action),
   connect: (agent) => ipcRenderer.send(IPC.settingsConnect, agent),
+  test: (agent) => ipcRenderer.send(IPC.settingsTest, agent),
   countDown: (minutes) => ipcRenderer.send(IPC.settingsCountDown, minutes),
   addPack: (name, files) =>
     ipcRenderer.invoke(IPC.settingsAddPack, name, files) as Promise<PackProblem | null>,

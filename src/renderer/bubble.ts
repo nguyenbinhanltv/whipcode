@@ -14,10 +14,17 @@ export interface Bubble {
   text: string;
   /** On a tab sticking out of the bubble. */
   project: string | null;
+  /** The worktree, on a tab of its own. */
+  branch: string | null;
   agent: Worker;
   /** How full the context is in percent, on a second tab. */
   context: number | null;
+  /** How wide all tabs may get together. The name of the worktree is cut to fit. */
+  tabRoom: number;
 }
+
+/** A worktree with fewer letters than this says nothing, so its tab is wider than it should be. */
+const MIN_BRANCH = 5;
 
 /** From the first colour to the last, the context gets full. */
 const levelColor = (percent: number): string =>
@@ -26,7 +33,7 @@ const levelColor = (percent: number): string =>
 /** A speech bubble with its tail at `tail`, no further right than `right`. Returns its outline. */
 export function drawBubble(
   ctx: Ctx,
-  { text, project, agent, context }: Bubble,
+  { text, project, branch, agent, context, tabRoom }: Bubble,
   tail: number,
   right: number,
   time: number,
@@ -51,17 +58,27 @@ export function drawBubble(
   const line = (stem + '.'.repeat(shown)).padEnd(stem.length + dots.length) + rest;
   drawText(ctx, line, x + 4, y + 2, INK);
 
-  const tabs = [
-    ...(project ? [{ title: project.toUpperCase(), color: BOT_COLORS[agent].body }] : []),
-    ...(context === null ? [] : [{ title: `${context}%`, color: levelColor(context) }]),
-  ].map((tab) => ({ ...tab, width: smallTextWidth(tab.title) + 6 }));
+  const tab = (title: string, color: string) => ({
+    title,
+    color,
+    width: smallTextWidth(title) + 6,
+  });
+  const names = project ? [tab(project.toUpperCase(), BOT_COLORS[agent].body)] : [];
+  const levels = context === null ? [] : [tab(`${context}%`, levelColor(context))];
+  if (branch) {
+    const free = tabRoom - [...names, ...levels].reduce((sum, { width }) => sum + width + 1, 0);
+    let title = branch.toUpperCase();
+    while (title.length > MIN_BRANCH && smallTextWidth(title) + 7 > free) title = title.slice(0, -1);
+    names.push(tab(title, '#5a6078'));
+  }
+  const tabs = [...names, ...levels];
   const top = y - 9 - rise;
-  let left = Math.min(x + 2, right - tabs.reduce((sum, tab) => sum + tab.width + 2, 0));
-  for (const tab of tabs) {
-    box(ctx, left, top, tab.width + 2, 9, INK);
-    box(ctx, left + 1, top + 1, tab.width, 8, tab.color);
-    drawSmallText(ctx, tab.title, left + 4, top + 2, '#ffffff');
-    left += tab.width + 1;
+  let left = Math.min(x + 2, right - tabs.reduce((sum, { width }) => sum + width + 2, 0));
+  for (const { title, color, width: wide } of tabs) {
+    box(ctx, left, top, wide + 2, 9, INK);
+    box(ctx, left + 1, top + 1, wide, 8, color);
+    drawSmallText(ctx, title, left + 4, top + 2, '#ffffff');
+    left += wide + 1;
   }
   return { x, y: y - 9, width, height: 24 };
 }

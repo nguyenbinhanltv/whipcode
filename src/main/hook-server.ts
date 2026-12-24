@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import {
   AGENTS,
   MAX_LABEL_LENGTH,
@@ -194,7 +195,8 @@ export function startHookServer(
       server.off('error', reject);
       server.on('error', (error) => console.error('[hooks]', error));
       resolve({
-        url: `http://${HOST}:${port}`,
+        // Port 0 means any free one.
+        url: `http://${HOST}:${(server.address() as AddressInfo).port}`,
         close: () =>
           new Promise((done) => {
             server.close(() => done());

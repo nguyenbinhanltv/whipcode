@@ -3,6 +3,7 @@ import {
   MAX_LABEL_LENGTH,
   type Agent,
   type Limit,
+  type Mode,
   type OverlayEvent,
   type Problem,
   type TaskCount,
@@ -15,12 +16,13 @@ import { RecentMap } from './recent';
  *
  * Field names differ (`tool_name`, `toolName`, `toolCall.name`) and so do event spellings
  * (`PreToolUse`, `pre_tool_use`), but the events mean the same thing, so everything is
- * normalised first and mapped once. Only names, ids, the name of the working folder and flags
- * are read: prompts, commands, tasks and file contents in the payload are never kept or logged.
+ * normalised first and mapped once. Only names, ids, the working folder, the title you gave the
+ * session and flags are read: prompts, commands, tasks and file contents in the payload are
+ * never kept or logged.
  */
 
 type Json = Record<string, unknown>;
-type State = Omit<OverlayEvent, 'agent' | 'session' | 'project'>;
+type State = Omit<OverlayEvent, 'agent' | 'session' | 'project' | 'branch' | 'title' | 'mode'>;
 
 const THINKING: State = { state: 'working', label: 'Thinking...' };
 const NEW_TURN: State = { ...THINKING, newTurn: true };
@@ -139,16 +141,37 @@ function beforeTool(tool: string): State {
   return RUN_TOOLS.has(tool) ? RUNNING : THINKING;
 }
 
-/** Says what you are asked to allow: `Allow Bash?`, or the server's name for an MCP tool. */
-function permission(payload: Json): State {
+/** The tool as you know it: `Bash`, or the server's name for an MCP tool. */
+function readableTool(payload: Json, limit: number): string {
   const name =
     text(payload, 'tool_name', 'toolName') || text(asObject(payload['toolCall']), 'name');
-  const tool = squash(name);
+  return (/^mcp__(.+?)__/.exec(name)?.[1] ?? name).replace(/[^!-~]/g, '').slice(0, limit);
+}
+
+/** Says what you are asked to allow: `Allow Bash?` */
+function permission(payload: Json): State {
+  const tool = toolName(payload);
   if (ASK_TOOLS.has(tool)) return HAS_QUESTION;
   if (tool === 'exitplanmode') return question('Approve the plan?');
-  const short = (/^mcp__(.+?)__/.exec(name)?.[1] ?? name).replace(/[^!-~]/g, '');
-  if (short === '') return NEEDS_INPUT;
-  return question(`Allow ${short.slice(0, MAX_LABEL_LENGTH - 'Allow ?'.length)}?`);
+  const short = readableTool(payload, MAX_LABEL_LENGTH - 'Allow ?'.length);
+  return short === '' ? NEEDS_INPUT : question(`Allow ${short}?`);
+}
+
+/** Auto mode has refused a tool. The agent looks for another way, so the turn goes on. */
+function blocked(payload: Json): State {
+  const short = readableTool(payload, MAX_LABEL_LENGTH - 'Denied: '.length);
+  return { ...ERROR, label: short === '' ? 'Denied' : `Denied: ${short}`, problem: 'blocked' };
+}
+
+/** Commands and the like that go on after the turn. Subagents report for themselves. */
+function inBackground(payload: Json): number {
+  const tasks = payload['background_tasks'];
+  if (!Array.isArray(tasks)) return 0;
+  return tasks.filter((task) => {
+    const { type, status } = asObject(task);
+    const over = typeof status === 'string' && /^(completed|failed|killed|stopped)$/.test(status);
+    return !over && type !== 'subagent';
+  }).length;
 }
 
 function toState(agent: Agent, event: string, payload: Json): State | null {
@@ -176,11 +199,17 @@ function toState(agent: Agent, event: string, payload: Json): State | null {
       return FAILURES[squash(text(payload, 'error'))] ?? TURN_FAILED;
     case 'permissionrequest':
       return permission(payload);
+    case 'permissiondenied':
+      return blocked(payload);
     case 'notification': {
       const type = squash(text(payload, 'notification_type', 'notificationType'));
       if (type === 'permissionprompt') return NEEDS_INPUT;
       if (type === 'elicitationdialog' || type === 'elicitationurldialog') return HAS_QUESTION;
       if (type === 'elicitationcomplete' || type === 'elicitationresponse') return THINKING;
+      if (type === 'agentneedsinput') return NEEDS_INPUT;
+      // It went to sleep when the usage limit was reached, and wakes up by itself or needs you.
+      if (type === 'quotaautoresumefired') return NEW_TURN;
+      if (type === 'quotaautoresumestale') return question('Limit is over');
       // Claude sends this a minute after it stops, also when you pressed Esc and no Stop came.
       // Grok sends it right after every turn, where it would cut the celebration short.
       return type === 'idleprompt' && agent === 'claude' ? IDLE : null;
@@ -191,7 +220,9 @@ function toState(agent: Agent, event: string, payload: Json): State | null {
       if (reason !== '' && reason !== 'end_turn') return null;
       const ending = text(payload, 'terminationReason');
       if (ending === 'USER_CANCELED') return IDLE;
-      return ending === 'ERROR' || text(payload, 'error') !== '' ? ERROR : DONE;
+      if (ending === 'ERROR' || text(payload, 'error') !== '') return ERROR;
+      const background = inBackground(payload);
+      return background > 0 ? { ...IDLE, background } : DONE;
     }
     case 'interrupt':
     case 'stopcancelled':
@@ -205,22 +236,51 @@ function toState(agent: Agent, event: string, payload: Json): State | null {
 
 const MAX_PROJECT = 20;
 
-/** The last part of the working folder, limited to what the pixel font can draw. */
-function projectName(payload: Json): string {
-  const paths = payload['workspacePaths'];
-  const first: unknown = Array.isArray(paths) ? paths[0] : undefined;
-  const folder =
-    text(payload, 'cwd', 'workspaceRoot') || (typeof first === 'string' ? first : '');
-  // The home folder is named after its owner, which nobody needs to see on screen.
-  if (folder === homedir()) return '~';
-  return (folder.split(/[\\/]/).filter(Boolean).at(-1) ?? '')
+/** Limited to what the pixel font can draw in small capitals. */
+const plainName = (name: string): string =>
+  name
     .replace(/đ/g, 'd')
     .replace(/Đ/g, 'D')
     .normalize('NFD')
     .replace(/[^ -~]/g, '')
     .trim()
     .slice(0, MAX_PROJECT);
+
+interface Place {
+  project: string;
+  branch: string;
 }
+
+/** Where agents keep second copies of a project, and which folders name the project and the copy. */
+const WORKTREES: readonly { home: string; project: number; branch: number | null }[] = [
+  { home: '.claude', project: -1, branch: 2 }, // <project>/.claude/worktrees/<name>
+  { home: '.cursor', project: 2, branch: 3 }, // ~/.cursor/worktrees/<project>/<name>
+  { home: '.codex', project: 3, branch: null }, // ~/.codex/worktrees/<number>/<project>
+];
+
+/** The project a working folder belongs to: its last part, unless it is a worktree. */
+function placeOf(payload: Json): Place {
+  const paths = payload['workspacePaths'];
+  const first: unknown = Array.isArray(paths) ? paths[0] : undefined;
+  const folder =
+    text(payload, 'cwd', 'workspaceRoot') || (typeof first === 'string' ? first : '');
+  // The home folder is named after its owner, which nobody needs to see on screen.
+  if (folder === homedir()) return { project: '~', branch: '' };
+  const parts = folder.split(/[\\/]/).filter(Boolean);
+  const at = parts.lastIndexOf('worktrees') - 1;
+  const known = at >= 0 ? WORKTREES.find(({ home }) => home === parts[at]) : undefined;
+  const project = known && parts[at + known.project];
+  if (!project) return { project: plainName(parts.at(-1) ?? ''), branch: '' };
+  const branch = known.branch === null ? '' : (parts[at + known.branch] ?? '');
+  return { project: plainName(project), branch: plainName(branch) };
+}
+
+const MODES: Record<string, Mode> = {
+  plan: 'plan',
+  acceptEdits: 'edits',
+  auto: 'auto',
+  bypassPermissions: 'bypass',
+};
 
 /** Hooks run in parallel, so a tool report can land this long after the event that followed it. */
 const LATE_MS = 1000;
@@ -230,7 +290,13 @@ interface Last {
   at: number;
   tool: string;
   /** The first folder seen: agents move around, but the session is still about that one. */
-  project: string;
+  place: Place;
+}
+
+/** What holds for a whole session, and is not in every message. */
+interface Traits {
+  title: string;
+  mode: Mode | null;
 }
 
 /** The ids on a session's own list of tasks. */
@@ -271,6 +337,7 @@ export function readUsage(body: string): Usage | null {
 export class AgentHooks {
   private readonly last = new RecentMap<Last>();
   private readonly tasks = new RecentMap<TaskList>();
+  private readonly traits = new RecentMap<Traits>();
 
   /**
    * `eventName` comes from the URL, for agents whose payload does not name its event.
@@ -293,15 +360,16 @@ export class AgentHooks {
     // A subagent shares its parent's session id, but works and asks for permission on its own.
     const parent = text(payload, 'session_id', 'sessionId', 'conversationId').slice(0, MAX_ID);
     this.countTasks(`${agent}/${parent}`, event, payload);
+    const subagent = text(payload, 'agent_id').slice(0, MAX_ID);
+    const { title, mode } = this.traitsOf(`${agent}/${parent}`, payload, subagent !== '');
     const state = toState(agent, event, payload);
     if (!state) return [];
 
-    const subagent = text(payload, 'agent_id').slice(0, MAX_ID);
     const session = subagent === '' ? parent : `${parent}/${subagent}`;
     const key = `${agent}/${session}`;
     const last = this.last.get(key);
-    const project = last?.project || projectName(payload);
-    const next: Last = { state, at: now, tool: toolName(payload), project };
+    const place = last?.place.project ? last.place : placeOf(payload);
+    const next: Last = { state, at: now, tool: toolName(payload), place };
     const events: OverlayEvent[] = [];
     if (!last || !isOutdated(event, next, last)) {
       this.last.set(key, next);
@@ -310,13 +378,17 @@ export class AgentHooks {
         agent,
         session,
         ...state,
-        ...(project ? { project } : {}),
+        ...(place.project ? { project: place.project } : {}),
+        ...(place.branch ? { branch: place.branch } : {}),
+        ...(title ? { title } : {}),
+        ...(mode ? { mode } : {}),
         ...(tasks ? { tasks } : {}),
         ...(event === 'sessionend' ? { gone: true } : {}),
       });
     }
     if (event === 'sessionend') {
       this.tasks.delete(key);
+      this.traits.delete(key);
       // Subagents that were cut off never report that they stopped.
       for (const other of [...this.last.keys()]) {
         if (!other.startsWith(`${key}/`)) continue;
@@ -325,6 +397,18 @@ export class AgentHooks {
       }
     }
     return events;
+  }
+
+  private traitsOf(key: string, payload: Json, subagent: boolean): Traits {
+    const known = this.traits.get(key) ?? { title: '', mode: null };
+    const mode = text(payload, 'permission_mode');
+    const traits = {
+      title: plainName(text(payload, 'session_title')) || known.title,
+      // A subagent can have a mode of its own, which says nothing about the session.
+      mode: mode === '' || subagent ? known.mode : (MODES[mode] ?? null),
+    };
+    this.traits.set(key, traits);
+    return traits;
   }
 
   private countTasks(key: string, event: string, payload: Json): void {
@@ -356,13 +440,16 @@ export class AgentHooks {
 
 /** Whether `next` says less about the session than what is already known. */
 function isOutdated(event: string, next: Last, last: Last): boolean {
+  const over = last.state === DONE || last.state.background !== undefined;
+  // Claude says that it is idle a minute after it stopped, whatever goes on in the background.
+  if (event === 'notification' && next.state === IDLE) return last.state.background !== undefined;
   // `Allow Bash?` says more than the notification that follows it.
   if (next.state === NEEDS_INPUT) return event === 'notification' && asks(last.state);
   if (asks(next.state)) return false;
   const late = next.at - last.at < LATE_MS;
-  if (event === 'pretooluse') return late && (asks(last.state) || last.state === DONE);
+  if (event === 'pretooluse') return late && (asks(last.state) || over);
   if (event !== 'posttooluse' && event !== 'posttoolusefailure') return false;
-  if (last.state === DONE) return late;
+  if (over) return late;
   // Another tool of the same turn finished; the question is still open.
   return asks(last.state) && last.tool !== '' && last.tool !== next.tool;
 }

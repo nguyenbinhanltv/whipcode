@@ -8,10 +8,12 @@ export class SettingsWindow {
 
   constructor(readonly payload: () => SettingsPayload) {}
 
-  open(): void {
+  /** `section` is the id of a heading to start at. */
+  open(section = ''): void {
     app.focus({ steal: true });
     if (this.win) {
       this.win.show();
+      if (section) this.win.webContents.send(IPC.settingsShow, section);
       return;
     }
     this.win = new BrowserWindow({
@@ -38,7 +40,7 @@ export class SettingsWindow {
     win.on('closed', () => {
       this.win = null;
     });
-    void win.loadFile(join(__dirname, '../renderer/settings.html'));
+    void win.loadFile(join(__dirname, '../renderer/settings.html'), { hash: section });
   }
 
   /** Whether a message comes from this window. */

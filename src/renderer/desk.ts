@@ -1,6 +1,6 @@
 import { MIN_SCENE_WIDTH, type Worker } from '../shared/types';
 import { letters } from '../shared/letters';
-import { roughTime, say, sayLabel, type Language, type Text } from '../shared/strings';
+import { timeOfDay, roughTime, say, sayLabel, type Language, type Text } from '../shared/strings';
 import type { AgentStatus } from './agents';
 import { BOT_COLORS } from './bot-art';
 import { drawBubble, type Rect } from './bubble';
@@ -11,7 +11,9 @@ import {
   drawBlossom,
   drawHelper,
   drawLamp,
+  drawMode,
   drawMug,
+  drawPot,
   drawProblem,
   drawProgress,
   drawStopwatch,
@@ -39,6 +41,9 @@ const WORK_LABEL_FOR = 2.6;
 const TIMED_FROM = 10;
 /** Longest text over a desk with neighbours on both sides. */
 const MAX_SIDE_TEXT = 17;
+/** How wide the tabs on a bubble may get, next to another desk and without one. */
+const MAX_SIDE_TABS = 108;
+const MAX_TABS = 160;
 /** Subagents beyond this many are only counted. */
 const MAX_HELPERS_DRAWN = 4;
 
@@ -63,6 +68,8 @@ export interface Room {
   readonly language: Language;
   /** Minutes without news before a busy session counts as silent, or 0 for never. */
   readonly silenceAfter: number;
+  /** When the usage limit that has been reached ends, in milliseconds, if that is known. */
+  readonly limitEnds: number | null;
   readonly overclocked: boolean;
   /** Seconds since the dev last reached for the whip. */
   readonly sinceWhip: number;
@@ -78,6 +85,9 @@ export interface Room {
 export const isSilent = ({ state, heard }: AgentStatus, room: Room): boolean =>
   state === 'working' && room.silenceAfter > 0 && room.since(heard) >= room.silenceAfter * 60;
 
+/** Out of usage, so there is nothing to do but wait. */
+const asleep = ({ state, problem }: AgentStatus): boolean => state === 'idle' && problem === 'limit';
+
 /** `Running... 2:14`, `Allow Bash?`, `Done in 4m!`, or null when there is nothing to say. */
 export function describe(status: AgentStatus, room: Room, timed = true): string | null {
   const { state, turnSince, took, helpers } = status;
@@ -91,6 +101,13 @@ export function describe(status: AgentStatus, room: Room, timed = true): string 
   if (state === 'idle' && label === null && helpers.length > 0) {
     if (helpers.length === 1) return say(language, '1 helper at work');
     return say(language, '{0} helpers', helpers.length);
+  }
+  if (state === 'idle' && label === null && status.background > 0) {
+    if (status.background === 1) return say(language, 'Watching a job');
+    return say(language, 'Watching {0} jobs', status.background);
+  }
+  if (asleep(status) && room.limitEnds !== null) {
+    return say(language, 'Asleep till {0}', timeOfDay(room.limitEnds));
   }
   if (state !== 'working') return label;
   if (isSilent(status, room)) {
@@ -239,7 +256,7 @@ export class Desk {
     this.emit = 0.3;
     const { particles, overclocked, mugs, time } = this.room;
     const x = this.offset + BOT_X;
-    if (mugs) particles.steam(this.offset + 100, 70);
+    if (mugs || this.watching) particles.steam(this.offset + 100, 68);
     switch (animation) {
       case 'type':
         if (overclocked || this.overdrive > 0 || Math.random() < 0.4) {
@@ -264,7 +281,8 @@ export class Desk {
     }
   }
 
-  private animation({ state, label, activity, since, helpers }: AgentStatus): BotAnimation {
+  private animation(status: AgentStatus): BotAnimation {
+    const { state, label, activity, since, helpers, background } = status;
     if (this.panic > 0) return 'panic';
     if (this.overdrive > 0) return 'type';
     if (this.temper.onStrike) return 'idle';
@@ -277,8 +295,9 @@ export class Desk {
         return 'dizzy';
       case 'idle': {
         // A label such as `Allow Bash?` means the bot is waiting on you, not sleeping.
-        const resting = label === null && helpers.length === 0;
+        const resting = label === null && helpers.length === 0 && background === 0;
         const { room } = this;
+        if (asleep(status)) return room.sinceWhip > 3 ? 'nap' : 'idle';
         return resting && Math.min(room.since(since), room.sinceWhip) > NAP_AFTER ? 'nap' : 'idle';
       }
     }
@@ -291,6 +310,12 @@ export class Desk {
     // Nothing may cover a question that is waiting for you.
     if (this.remark.left > 0 && !(state === 'idle' && label)) return this.remark.text;
     return describe(status, room, timed) ?? (this.overdrive > 0 ? say(room.language, 'On it!!') : null);
+  }
+
+  /** Something goes on in the background, so there is a pot on the desk. */
+  private get watching(): boolean {
+    const { status } = this;
+    return status !== null && status.state === 'idle' && status.background > 0;
   }
 
   // -- Drawing --------------------------------------------------------------
@@ -307,6 +332,7 @@ export class Desk {
     if (room.dark) drawLamp(ctx);
     else if (room.outfit === 'tet') drawBlossom(ctx);
     this.drawTable(ctx, status.name ?? this.agent);
+    if (status.mode) drawMode(ctx, status.mode, room.time, room.calm);
     this.drawBot(ctx, status);
     this.drawSituation(ctx, status);
     if (this.temper.onStrike) drawStrikeSign(ctx, room.time);
@@ -315,9 +341,10 @@ export class Desk {
   }
 
   drawMug(ctx: Ctx): void {
-    if (!this.status || !this.room.mugs) return;
+    if (!this.status || (!this.room.mugs && !this.watching)) return;
     ctx.translate(this.offset, 0);
-    drawMug(ctx);
+    if (this.watching) drawPot(ctx, this.room.time);
+    else drawMug(ctx);
     ctx.translate(-this.offset, 0);
   }
 
@@ -329,7 +356,12 @@ export class Desk {
     if (!status || !text) return;
     this.bubble = drawBubble(
       ctx,
-      { ...status, text: crowded ? letters(text).slice(0, MAX_SIDE_TEXT).join('') : text },
+      {
+        ...status,
+        project: status.nick ?? status.project,
+        text: crowded ? letters(text).slice(0, MAX_SIDE_TEXT).join('') : text,
+        tabRoom: crowded ? MAX_SIDE_TABS : MAX_TABS,
+      },
       this.offset + BOT_X - 2,
       MIN_SCENE_WIDTH - 3,
       this.room.time,

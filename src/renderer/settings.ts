@@ -36,7 +36,11 @@ const say = (text: Text, ...values: (string | number)[]): string =>
   translate(now.language, text, ...values);
 
 const section = (title: Text, ...rows: (HTMLElement | null)[]): HTMLElement =>
-  el('section', {}, el('h2', {}, say(title)), card(...rows));
+  el('section', { id: `section-${title.toLowerCase()}` }, el('h2', {}, say(title)), card(...rows));
+
+/** Scrolls to a section by its English title in small letters. */
+const show = (name: string): void =>
+  document.getElementById(`section-${name}`)?.scrollIntoView({ block: 'start' });
 
 /** A labelled control. The id also keeps the focus where it was when the page is redrawn. */
 function row(id: string, title: Text, control: HTMLElement, note?: Text): HTMLElement {
@@ -206,19 +210,51 @@ const HOOK_LABELS: Record<HookStatus, Text> = {
   broken: 'settings file has an error',
 };
 
+/** What is known about the connection to an agent, and what to do about it. */
+function connectionNote(agent: Agent): HTMLElement {
+  const { heard, disabled, test } = now.hooks[agent];
+  const note = (text: Text, ...values: string[]): HTMLElement => el('small', {}, say(text, ...values));
+  const warning = (text: Text): HTMLElement => el('small', { className: 'warning' }, say(text));
+  if (disabled) return warning('Its settings switch all hooks off: disableAllHooks.');
+  if (test === 'running') return note('Testing...');
+  if (test === 'lost') return warning('The test did not arrive. Something on this computer stops the hooks.');
+  if (test === 'arrived') return note('The test has arrived. Watch the new bot.');
+  if (heard !== null) {
+    const time = new Date(heard).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    return note('Last news at {0}', time);
+  }
+  return agent === 'codex'
+    ? note('No news yet. Codex skips new hooks until you approve them: run /hooks in Codex.')
+    : note('No news yet. Sessions that were already open may need a restart.');
+}
+
 function agentRow(agent: Agent): HTMLElement {
-  const { name, status } = now.hooks[agent];
+  const { name, status, test } = now.hooks[agent];
   const label = el('div', { className: 'label' }, name);
   if (status === 'missing' || status === 'broken') {
     return el('div', { className: 'row' }, label, el('small', {}, say(HOOK_LABELS[status])));
   }
-  if (status === 'on') label.append(el('small', {}, say('connected')));
+  if (status === 'on') label.append(connectionNote(agent));
   const button = el(
     'button',
     { type: 'button', id: `connect-${agent}`, onclick: () => api.connect(agent) },
     say(HOOK_LABELS[status]),
   );
-  return el('div', { className: 'row' }, label, button);
+  const busy = test === 'running';
+  const testing = { type: 'button', id: `test-${agent}`, disabled: busy, onclick: () => api.test(agent) } as const;
+  const tests = status === 'on' ? [el('button', testing, say('Test'))] : [];
+  return el('div', { className: 'row' }, label, ...tests, button);
+}
+
+/** Without the port, nothing below can work. */
+function portRow(): HTMLElement | null {
+  const { portTaken } = now;
+  if (portTaken === null) return null;
+  const text = say(
+    'Another program uses port {0}, so no hook can arrive. Quit it, or change the port in the settings file.',
+    portTaken,
+  );
+  return el('div', { className: 'row' }, el('div', { className: 'label warning' }, text));
 }
 
 function quietRow(): HTMLElement {
@@ -306,6 +342,7 @@ function render(): void {
     ),
     section(
       'Agents',
+      portRow(),
       ...AGENTS.map(agentRow),
       toggle(
         'usage',
@@ -372,6 +409,7 @@ function render(): void {
   drawCharacter();
 }
 
+api.onShow(show);
 api.onUpdate((payload) => {
   // Redrawing would close an open list, so only do it for something new.
   if (JSON.stringify(payload) === JSON.stringify(now)) return;
@@ -381,6 +419,7 @@ api.onUpdate((payload) => {
 void api.load().then((payload) => {
   now = payload;
   render();
+  show(window.location.hash.slice(1));
   window.setInterval(() => {
     drawPreviews();
     drawCharacter();

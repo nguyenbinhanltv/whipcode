@@ -85,6 +85,23 @@
         ]
       }
     ],
+    "PermissionDenied": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:4789/hook/claude",
+            "headers": {
+              "X-Grok-Hook-Event": "$GROK_HOOK_EVENT"
+            },
+            "allowedEnvVars": [
+              "GROK_HOOK_EVENT"
+            ],
+            "timeout": 1
+          }
+        ]
+      }
+    ],
     "Stop": [
       {
         "hooks": [
@@ -103,6 +120,23 @@
       }
     ],
     "StopFailure": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:4789/hook/claude",
+            "headers": {
+              "X-Grok-Hook-Event": "$GROK_HOOK_EVENT"
+            },
+            "allowedEnvVars": [
+              "GROK_HOOK_EVENT"
+            ],
+            "timeout": 1
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
       {
         "hooks": [
           {
@@ -218,7 +252,8 @@
             ],
             "timeout": 1
           }
-        ]
+        ],
+        "matcher": "elicitation_dialog|elicitation_url_dialog|idle_prompt|agent_needs_input|quota_auto_resume_fired|quota_auto_resume_stale"
       }
     ],
     "SessionEnd": [

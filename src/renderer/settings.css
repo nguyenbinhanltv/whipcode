@@ -42,6 +42,10 @@ h2 {
   font-size: 15px;
 }
 
+section {
+  scroll-margin-top: 14px;
+}
+
 section:first-child h2 {
   margin-top: 0;
 }
@@ -81,12 +85,14 @@ p {
   padding: 0 2px 8px;
 }
 
-.warning {
+.warning,
+.row .warning {
   color: #c62839;
 }
 
 @media (prefers-color-scheme: dark) {
-  .warning {
+  .warning,
+  .row .warning {
     color: #ff8a94;
   }
 }

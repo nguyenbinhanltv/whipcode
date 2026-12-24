@@ -26,6 +26,16 @@ export interface OverlayEvent {
   label?: string;
   /** Name of the folder the session works in, in plain ASCII. */
   project?: string;
+  /** Name of the worktree, when it works in a second copy of the project. */
+  branch?: string;
+  /** What you called the session yourself, in plain ASCII. */
+  title?: string;
+  /** What to show instead of `project`: the title, or a number to tell two sessions apart. */
+  nick?: string;
+  /** How much it may do without asking, unless that is the usual. */
+  mode?: Mode;
+  /** The turn is over, but this many commands go on in the background. */
+  background?: number;
   /** What the bot should hold while it works. */
   activity?: Activity;
   /** You just sent a prompt, so the clock starts again. */
@@ -53,8 +63,11 @@ export interface TaskCount {
 export const MARKS = ['pinned', 'muted'] as const;
 export type Mark = (typeof MARKS)[number];
 
-/** Out of usage, no access to the account, or trouble on the other end. */
-export type Problem = 'limit' | 'account' | 'server';
+/** Only plans, edits without asking, asks a second model instead of you, or asks nobody. */
+export type Mode = 'plan' | 'edits' | 'auto' | 'bypass';
+
+/** Out of usage, no access to the account, trouble on the other end, or a command was refused. */
+export type Problem = 'limit' | 'account' | 'server' | 'blocked';
 
 /** Work that looks like something other than typing. */
 export const ACTIVITIES = ['read', 'web'] as const;
@@ -168,6 +181,20 @@ export interface Preferences extends Omit<OverlaySettings, 'quiet' | 'language' 
  */
 export type HookStatus = 'missing' | 'off' | 'on' | 'outdated' | 'broken';
 
+/** How the connection to an agent is doing. */
+export interface Connection {
+  name: string;
+  status: HookStatus;
+  /** When it last reported in since the app started, in milliseconds. */
+  heard: number | null;
+  /** All hooks are switched off in the agent's own settings. */
+  disabled: boolean;
+  test: TestResult | null;
+}
+
+/** Of running our own hooks the way the agent does. */
+export type TestResult = 'running' | 'arrived' | 'lost';
+
 /** What the settings window shows. */
 export interface SettingsPayload {
   values: Preferences;
@@ -177,7 +204,9 @@ export interface SettingsPayload {
   hotkeyActive: boolean;
   /** Null when the system cannot open this copy at login. */
   openAtLogin: boolean | null;
-  hooks: Record<Agent, { name: string; status: HookStatus }>;
+  hooks: Record<Agent, Connection>;
+  /** The port, when another program has taken it, so that no hook can reach us. */
+  portTaken: number | null;
   packs: string[];
   /** Claude Code already shows a status line that is not ours. */
   statusLineTaken: boolean;
@@ -192,9 +221,13 @@ export type SettingsAction = (typeof SETTINGS_ACTIONS)[number];
 export interface SettingsApi {
   load(): Promise<SettingsPayload>;
   onUpdate(listener: (payload: SettingsPayload) => void): void;
+  /** The menu wants to show the part of the page with this id. */
+  onShow(listener: (section: string) => void): void;
   change(changes: Partial<Preferences>): void;
   act(action: SettingsAction): void;
   connect(agent: Agent): void;
+  /** Runs the hooks of an agent the way it would, to see whether they arrive. */
+  test(agent: Agent): void;
   /** Starts a countdown, or stops it with null. */
   countDown(minutes: number | null): void;
   /** Returns what is wrong with the files, or null when the pack was added. */
@@ -278,6 +311,8 @@ export const IPC = {
   settingsChange: 'settings:change',
   settingsAct: 'settings:act',
   settingsConnect: 'settings:connect',
+  settingsTest: 'settings:test',
+  settingsShow: 'settings:show',
   settingsCountDown: 'settings:count-down',
   settingsAddPack: 'settings:add-pack',
   settingsRemovePack: 'settings:remove-pack',

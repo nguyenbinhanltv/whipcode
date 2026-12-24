@@ -2,6 +2,28 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.7.0] - 2026-12-24
+
+### Added
+
+- When Claude Code stops while its commands go on in the background, the bot watches a pot on a stove and celebrates
+  only when they are done
+- Worktrees show the project they belong to, with their own name on a second tab. The journal counts them as that project
+- Several sessions in one project are numbered, such as `shop 2`, or go by the name you gave them
+- A sticker on the desk for the permission mode: plan, accepted edits, auto or bypass
+- A stop sign when auto mode refuses a command
+- The bot sleeps when the usage limit is reached and wakes up when Claude Code goes on by itself
+- **Connect Agents > Check the Connection...** shows when each agent last reported in and what is in the way, and
+  tests its hooks
+
+### Changed
+
+- Two more hooks for Claude Code. Choose **Connect Agents** to update them
+
+### Fixed
+
+- After you press Esc, the bot rests at once instead of a minute later
+
 ## [0.6.0] - 2026-12-24
 
 ### Added
@@ -106,6 +128,7 @@ Not published as a release.
 - A local hook server that follows Claude Code, Codex, Grok Build and Antigravity, with one state per session
 - Generated sounds and beep voices
 
+[0.7.0]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.7.0
 [0.6.0]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.6.0
 [0.5.0]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.5.0
 [0.4.0]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.4.0

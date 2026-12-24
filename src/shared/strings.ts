@@ -23,6 +23,9 @@ const VIETNAMESE = {
   'Answer too long': 'Trả lời quá dài',
   'Request refused': 'Bị từ chối',
   'Turn failed': 'Lượt bị lỗi',
+  'Limit is over': 'Đã có hạn mức',
+  'Denied': 'Bị chặn',
+  'Denied: {0}': 'Chặn {0}',
   'No coffee, no code!': 'Có cà phê mới làm!',
   'Back to work!': 'Làm tiếp thôi!',
   'Thanks, boss!': 'Cảm ơn sếp!',
@@ -31,6 +34,10 @@ const VIETNAMESE = {
   'No news for {0}': 'Im lặng {0}',
   '1 helper at work': '1 trợ lý đang làm',
   '{0} helpers': '{0} trợ lý',
+  'Watching a job': 'Canh 1 việc nền',
+  'Watching {0} jobs': 'Canh {0} việc nền',
+  'Asleep till {0}': 'Ngủ đến {0}',
+  'Good morning!': 'Chào buổi sáng!',
 
   // Times.
   '{0}s': '{0} giây',
@@ -44,6 +51,10 @@ const VIETNAMESE = {
   'error': 'lỗi',
   'working': 'đang làm',
   'and {0} more': 'và {0} mục nữa',
+  'plan mode': 'chế độ kế hoạch',
+  'edits without asking': 'tự sửa file',
+  'auto mode': 'chế độ tự động',
+  'asks for nothing': 'không hỏi quyền',
   'Click to open its app': 'Bấm để mở app của phiên này',
   'Keep this session at a desk': 'Luôn giữ phiên này ở bàn',
   'Let go of this session': 'Bỏ ghim phiên này',
@@ -103,6 +114,7 @@ const VIETNAMESE = {
   'connected': 'đã kết nối',
   'update...': 'cập nhật...',
   'settings file has an error': 'file cài đặt bị lỗi',
+  'Check the Connection...': 'Kiểm tra kết nối...',
   'Deadline': 'Deadline',
   'In {0} Minutes': 'Sau {0} phút',
   'Ends at {0}': 'Kết thúc lúc {0}',
@@ -250,6 +262,15 @@ const VIETNAMESE = {
   'For Claude Code in a terminal. Uses its status line.': 'Cho Claude Code trong terminal. Dùng dòng trạng thái của nó.',
   'Your own status line is in the way. The README shows how to combine them.': 'Bạn đang có dòng trạng thái riêng. README có cách dùng chung cả hai.',
   'Agents': 'Agent',
+  'Test': 'Thử',
+  'Last news at {0}': 'Tin gần nhất lúc {0}',
+  'No news yet. Sessions that were already open may need a restart.': 'Chưa có tin nào. Các phiên đã mở sẵn có thể cần khởi động lại.',
+  'No news yet. Codex skips new hooks until you approve them: run /hooks in Codex.': 'Chưa có tin nào. Codex bỏ qua hook mới cho đến khi bạn duyệt: chạy /hooks trong Codex.',
+  'Its settings switch all hooks off: disableAllHooks.': 'File cài đặt của nó đang tắt mọi hook: disableAllHooks.',
+  'Testing...': 'Đang thử...',
+  'The test has arrived. Watch the new bot.': 'Thử đã tới nơi. Hãy nhìn con bot mới.',
+  'The test did not arrive. Something on this computer stops the hooks.': 'Thử không tới nơi. Có gì đó trên máy đang chặn hook.',
+  'Another program uses port {0}, so no hook can arrive. Quit it, or change the port in the settings file.': 'Chương trình khác đang dùng cổng {0} nên không hook nào tới được. Hãy tắt nó, hoặc đổi cổng trong file cài đặt.',
   'Open Settings File': 'Mở file cài đặt',
   'Version {0}': 'Bản {0}',
 } as const;
@@ -268,11 +289,17 @@ export function say(language: Language, text: Text, ...values: readonly (string 
   return template.replace(/\{(\d)\}/g, (_, i: string) => String(values[Number(i)] ?? ''));
 }
 
+/** `17:05`: short enough for the overlay in every language. */
+export const timeOfDay = (time: number): string =>
+  new Date(time).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+
 /** The label of an event. Our own labels are translated, those of other programs are not. */
 export function sayLabel(language: Language, label: string): string {
   if (Object.hasOwn(VIETNAMESE, label)) return say(language, label as Text);
   const [, tool] = /^Allow (.+)\?$/.exec(label) ?? [];
-  return tool === undefined ? label : say(language, 'Allow {0}?', tool);
+  if (tool !== undefined) return say(language, 'Allow {0}?', tool);
+  const [, denied] = /^Denied: (.+)$/.exec(label) ?? [];
+  return denied === undefined ? label : say(language, 'Denied: {0}', denied);
 }
 
 /** `42s`, `4m`, `1h 5m`. */

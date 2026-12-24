@@ -91,6 +91,15 @@ export class HookInstaller {
     return isDeepStrictEqual(this.merged(agent, rest), current) ? 'on' : 'outdated';
   }
 
+  /** Whether the user has switched off all hooks of an agent, ours included. */
+  disabled(agent: Agent): boolean {
+    try {
+      return agent === 'claude' && this.read(agent).data['disableAllHooks'] === true;
+    } catch {
+      return false;
+    }
+  }
+
   /** Returns the path of the backup, or null when there was no file to back up. */
   install(agent: Agent): string | null {
     const { data, raw } = this.read(agent);
@@ -118,7 +127,7 @@ export class HookInstaller {
   }
 
   /** Our hook file with the port that is really in use. */
-  private ours(agent: Agent): Json {
+  hooks(agent: Agent): Json {
     const { hooks, windowsHooks } = TARGETS[agent];
     const windows = this.platform === 'win32';
     const text = JSON.stringify({
@@ -175,7 +184,7 @@ export class HookInstaller {
       }
       return from;
     };
-    const { statusLine: line, ...ours } = this.ours(agent);
+    const { statusLine: line, ...ours } = this.hooks(agent);
     // The user's own status line stays.
     const free = line !== undefined && !('statusLine' in data);
     return merge(data, free ? { ...ours, statusLine: line } : ours) as Json;

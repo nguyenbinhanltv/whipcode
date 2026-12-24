@@ -150,7 +150,8 @@ export class Journal {
     const day = (this.days[dayOf(until)] ??= {});
     const times = (day[project] ??= { worked: 0, waited: 0 });
     times[doing] += time;
-    this.saveTimer ??= setTimeout(() => this.save(), SAVE_AFTER_MS);
+    // Quitting saves as well, so this need not keep anything running.
+    this.saveTimer ??= setTimeout(() => this.save(), SAVE_AFTER_MS).unref();
   }
 
   private save(): void {

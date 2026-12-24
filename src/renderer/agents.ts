@@ -2,6 +2,7 @@ import type {
   Activity,
   Worker,
   Mark,
+  Mode,
   OverlayEvent,
   Problem,
   TaskCount,
@@ -17,6 +18,11 @@ export interface AgentStatus {
   /** What it calls itself, unless it is one of the known agents. */
   readonly name: string | null;
   readonly project: string | null;
+  /** The worktree it works in, if that is not the project itself. */
+  readonly branch: string | null;
+  /** What to call it instead of `project`. */
+  readonly nick: string | null;
+  readonly mode: Mode | null;
   readonly canOpen: boolean;
   readonly mark: Mark | null;
   readonly state: BaseState;
@@ -24,6 +30,8 @@ export interface AgentStatus {
   readonly activity: Activity | null;
   readonly problem: Problem | null;
   readonly tasks: TaskCount | null;
+  /** Commands that go on although the turn is over. */
+  readonly background: number;
   /** When this state began or was last confirmed, on the board's clock. */
   readonly since: number;
   /** When this session, or a subagent of it, last reported in. */
@@ -58,7 +66,7 @@ const ERROR_FOR = 4;
 const WORKING_STALE_AFTER = 15 * 60;
 /** An unanswered question stops outranking sessions that are still working. */
 const WAITING_URGENT_FOR = 2 * 60;
-/** A question this old most likely belongs to a session that was closed. */
+/** A question or a background command this old most likely belongs to a session that was closed. */
 const WAITING_STALE_AFTER = 60 * 60;
 /** Two busy sessions take turns no faster than this, so the bot does not flicker. */
 const HOLD = 4;
@@ -72,6 +80,9 @@ const blank = (agent: Worker, session: string, now: number): Slot => ({
   session,
   name: null,
   project: null,
+  branch: null,
+  nick: null,
+  mode: null,
   canOpen: false,
   mark: null,
   state: 'idle',
@@ -79,6 +90,7 @@ const blank = (agent: Worker, session: string, now: number): Slot => ({
   activity: null,
   problem: null,
   tasks: null,
+  background: 0,
   since: now,
   heard: now,
   turnSince: null,
@@ -167,6 +179,9 @@ export class AgentBoard {
     }
     owner.name = event.name ?? owner.name;
     owner.project = project ?? owner.project;
+    owner.branch = event.branch ?? owner.branch;
+    owner.nick = event.nick ?? null;
+    owner.mode = event.mode ?? null;
     owner.canOpen = event.canOpen ?? owner.canOpen;
     owner.tasks = tasks ?? null;
     owner.mark = event.mark ?? null;
@@ -184,6 +199,7 @@ export class AgentBoard {
       this.set(slot, state, label);
       slot.activity = activity ?? null;
       slot.problem = problem ?? null;
+      slot.background = event.background ?? 0;
       slot.heard = now;
     }
     if (event.gone && slot === owner) owner.mark = null;
@@ -223,7 +239,7 @@ export class AgentBoard {
     else if (slot.state === 'error' && age > ERROR_FOR) this.settle(slot);
     else if (slot.state === 'working' && this.since(slot.heard) > WORKING_STALE_AFTER) {
       this.set(slot, 'idle', null);
-    } else if (asks(slot) && age > WAITING_STALE_AFTER) {
+    } else if ((asks(slot) || slot.background > 0) && age > WAITING_STALE_AFTER) {
       this.set(slot, 'idle', null);
     }
   }
@@ -246,6 +262,7 @@ export class AgentBoard {
     slot.since = now;
     slot.activity = null;
     slot.problem = null;
+    slot.background = 0;
     slot.took = null;
     if (state === 'working') {
       slot.turnSince ??= now;
@@ -342,11 +359,14 @@ export class AgentBoard {
     return slot.mark === 'muted' ? Math.min(rank, 1) : rank;
   }
 
-  /** Waiting for you, then working, then a passing done or error, then resting. */
-  private rankAlone({ state, label, since }: Slot): number {
+  /**
+   * Waiting for you, then working, then a passing done or error, then watching something in the
+   * background, then resting.
+   */
+  private rankAlone({ state, label, since, background }: Slot): number {
     if (state === 'working') return 3;
     if (state === 'done' || state === 'error') return 2;
-    if (label === null) return 0;
+    if (label === null) return background > 0 ? 1 : 0;
     return this.since(since) < WAITING_URGENT_FOR ? 4 : 1;
   }
 }

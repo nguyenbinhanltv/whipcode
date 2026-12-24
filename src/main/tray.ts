@@ -113,7 +113,8 @@ export interface TrayActions {
   /** Starts a countdown, or stops it with null. */
   countDown(minutes: number | null): void;
   saveReplay(): void;
-  openSettings(): void;
+  /** `section` is the id of a heading to start at. */
+  openSettings(section?: string): void;
   checkForUpdates(): void;
   quit(): void;
 }
@@ -327,13 +328,17 @@ export class AppTray {
         { type: 'separator' },
         {
           label: say('Connect Agents'),
-          submenu: AGENTS.map((agent) => ({
-            label: `${TARGETS[agent].name}: ${say(HOOK_LABELS[state.hooks[agent]])}`,
-            type: 'checkbox' as const,
-            checked: state.hooks[agent] === 'on',
-            enabled: state.hooks[agent] !== 'missing' && state.hooks[agent] !== 'broken',
-            click: () => actions.connect(agent),
-          })),
+          submenu: [
+            ...AGENTS.map((agent) => ({
+              label: `${TARGETS[agent].name}: ${say(HOOK_LABELS[state.hooks[agent]])}`,
+              type: 'checkbox' as const,
+              checked: state.hooks[agent] === 'on',
+              enabled: state.hooks[agent] !== 'missing' && state.hooks[agent] !== 'broken',
+              click: () => actions.connect(agent),
+            })),
+            { type: 'separator' as const },
+            { label: say('Check the Connection...'), click: () => actions.openSettings('agents') },
+          ],
         },
         {
           label: say('Stats'),
