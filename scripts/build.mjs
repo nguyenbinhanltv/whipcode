@@ -17,6 +17,7 @@ export function buildOptions({ dev = false } = {}) {
     format: 'cjs',
     target: 'node22',
     external: ['electron'],
+    loader: { '.plugin.js': 'text' },
   };
   return [
     { ...node, entryPoints: ['src/main/index.ts'], outfile: 'dist/main/index.js' },

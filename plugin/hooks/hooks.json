@@ -1,0 +1,197 @@
+{
+  "description": "Tells the Claude Whipper overlay on this computer what your sessions are doing.",
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" -H \"X-Machine: ${SSH_CONNECTION:+$(hostname)}\" -H \"X-Via: plugin\" --data-binary @- \"http://127.0.0.1:${CLAUDE_WHIPPER_PORT:-4789}/hook/claude\" >/dev/null 2>&1 || true",
+            "async": true,
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" -H \"X-Machine: ${SSH_CONNECTION:+$(hostname)}\" -H \"X-Via: plugin\" --data-binary @- \"http://127.0.0.1:${CLAUDE_WHIPPER_PORT:-4789}/hook/claude\" >/dev/null 2>&1 || true",
+            "async": true,
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" -H \"X-Machine: ${SSH_CONNECTION:+$(hostname)}\" -H \"X-Via: plugin\" --data-binary @- \"http://127.0.0.1:${CLAUDE_WHIPPER_PORT:-4789}/hook/claude\" >/dev/null 2>&1 || true",
+            "async": true,
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" -H \"X-Machine: ${SSH_CONNECTION:+$(hostname)}\" -H \"X-Via: plugin\" --data-binary @- \"http://127.0.0.1:${CLAUDE_WHIPPER_PORT:-4789}/hook/claude\" >/dev/null 2>&1 || true",
+            "async": true,
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" -H \"X-Machine: ${SSH_CONNECTION:+$(hostname)}\" -H \"X-Via: plugin\" --data-binary @- \"http://127.0.0.1:${CLAUDE_WHIPPER_PORT:-4789}/hook/claude\" >/dev/null 2>&1 || true",
+            "async": true,
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PermissionDenied": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" -H \"X-Machine: ${SSH_CONNECTION:+$(hostname)}\" -H \"X-Via: plugin\" --data-binary @- \"http://127.0.0.1:${CLAUDE_WHIPPER_PORT:-4789}/hook/claude\" >/dev/null 2>&1 || true",
+            "async": true,
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" -H \"X-Machine: ${SSH_CONNECTION:+$(hostname)}\" -H \"X-Via: plugin\" --data-binary @- \"http://127.0.0.1:${CLAUDE_WHIPPER_PORT:-4789}/hook/claude\" >/dev/null 2>&1 || true",
+            "async": true,
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" -H \"X-Machine: ${SSH_CONNECTION:+$(hostname)}\" -H \"X-Via: plugin\" --data-binary @- \"http://127.0.0.1:${CLAUDE_WHIPPER_PORT:-4789}/hook/claude\" >/dev/null 2>&1 || true",
+            "async": true,
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" -H \"X-Machine: ${SSH_CONNECTION:+$(hostname)}\" -H \"X-Via: plugin\" --data-binary @- \"http://127.0.0.1:${CLAUDE_WHIPPER_PORT:-4789}/hook/claude\" >/dev/null 2>&1 || true",
+            "async": true,
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" -H \"X-Machine: ${SSH_CONNECTION:+$(hostname)}\" -H \"X-Via: plugin\" --data-binary @- \"http://127.0.0.1:${CLAUDE_WHIPPER_PORT:-4789}/hook/claude\" >/dev/null 2>&1 || true",
+            "async": true,
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "TaskCreated": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" -H \"X-Machine: ${SSH_CONNECTION:+$(hostname)}\" -H \"X-Via: plugin\" --data-binary @- \"http://127.0.0.1:${CLAUDE_WHIPPER_PORT:-4789}/hook/claude\" >/dev/null 2>&1 || true",
+            "async": true,
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "TaskCompleted": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" -H \"X-Machine: ${SSH_CONNECTION:+$(hostname)}\" -H \"X-Via: plugin\" --data-binary @- \"http://127.0.0.1:${CLAUDE_WHIPPER_PORT:-4789}/hook/claude\" >/dev/null 2>&1 || true",
+            "async": true,
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" -H \"X-Machine: ${SSH_CONNECTION:+$(hostname)}\" -H \"X-Via: plugin\" --data-binary @- \"http://127.0.0.1:${CLAUDE_WHIPPER_PORT:-4789}/hook/claude\" >/dev/null 2>&1 || true",
+            "async": true,
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" -H \"X-Machine: ${SSH_CONNECTION:+$(hostname)}\" -H \"X-Via: plugin\" --data-binary @- \"http://127.0.0.1:${CLAUDE_WHIPPER_PORT:-4789}/hook/claude\" >/dev/null 2>&1 || true",
+            "async": true,
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "matcher": "elicitation_dialog|elicitation_url_dialog|idle_prompt|agent_needs_input|quota_auto_resume_fired|quota_auto_resume_stale",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" -H \"X-Machine: ${SSH_CONNECTION:+$(hostname)}\" -H \"X-Via: plugin\" --data-binary @- \"http://127.0.0.1:${CLAUDE_WHIPPER_PORT:-4789}/hook/claude\" >/dev/null 2>&1 || true",
+            "async": true,
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" -H \"X-Machine: ${SSH_CONNECTION:+$(hostname)}\" -H \"X-Via: plugin\" --data-binary @- \"http://127.0.0.1:${CLAUDE_WHIPPER_PORT:-4789}/hook/claude\" >/dev/null 2>&1 || true",
+            "timeout": 2
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -62,8 +62,25 @@ test('connecting creates a file where there was none, for every agent', () => {
     assert.equal(installer().status(agent), 'off');
     assert.equal(installer().install(agent), null);
     assert.equal(installer().status(agent), 'on');
+    if (TARGETS[agent].script) continue;
     assert.deepEqual(read(installer().path(agent)), TARGETS[agent].hooks);
   }
+});
+
+test('an agent that loads a program gets one, with the port in use', () => {
+  const on = new HookInstaller(4800, home, {});
+  mkdirSync(join(home, ...TARGETS.opencode.home), { recursive: true });
+  on.install('opencode');
+  const path = on.path('opencode');
+  assert.match(readFileSync(path, 'utf8'), /127\.0\.0\.1:4800\/hook\/opencode/);
+  assert.equal(on.status('opencode'), 'on');
+  assert.equal(new HookInstaller(4789, home, {}).status('opencode'), 'outdated');
+  on.uninstall('opencode');
+  assert.equal(existsSync(path), false);
+  assert.equal(on.status('opencode'), 'off');
+  // Somebody else's plugin with the same name is none of our business.
+  writeFileSync(path, 'export default {};');
+  assert.equal(on.status('opencode'), 'broken');
 });
 
 test('connecting and disconnecting leaves the rest of the file as it was', () => {

@@ -1,0 +1,16 @@
+{
+  "name": "whipper",
+  "version": "0.12.0",
+  "description": "Shows your sessions in the Claude Whipper overlay: a pixel-art dev with a whip, and a desk for every session.",
+  "author": {
+    "name": "nguyenbinhanltv"
+  },
+  "homepage": "https://github.com/nguyenbinhanltv/whipcode",
+  "repository": "https://github.com/nguyenbinhanltv/whipcode",
+  "license": "MIT",
+  "keywords": [
+    "overlay",
+    "notifications",
+    "pixel-art"
+  ]
+}

@@ -1,8 +1,8 @@
-import type { Activity, Mode, Problem, TaskCount, Weapon } from '../shared/types';
+import type { Activity, Cache, Mode, Problem, PullRequest, TaskCount, Weapon } from '../shared/types';
 import type { AgentStatus } from './agents';
 import { drawOutlinedText, drawSmallText, smallTextWidth } from './font';
 import { BOT_COLORS } from './bot-art';
-import { INK, box, type Ctx } from './stage';
+import { GROUND, INK, box, type Ctx } from './stage';
 
 /** Small things around the characters. Like them, all of it is drawn in code. */
 
@@ -337,6 +337,63 @@ export function drawMug(ctx: Ctx): void {
   box(ctx, 97, 72, 7, 1, '#5b3a22');
   box(ctx, 105, 74, 1, 3, '#ffffff');
   box(ctx, 99, 74, 3, 3, '#e02b3c');
+}
+
+/** How much of the time a cache stays warm is left, from 1 down to 0. */
+export function warmth({ warm, expiresAt, lasts }: Cache, now = Date.now()): number {
+  if (!warm) return 0;
+  return expiresAt === null ? 1 : Math.min(1, Math.max(0, (expiresAt - now) / 1000 / lasts));
+}
+
+/** The prompt cache as a cup of coffee: it steams, then it cools down, and in the end there is ice on it. */
+export function drawCup(ctx: Ctx, left: number, time: number): void {
+  const cold = left <= 0;
+  box(ctx, 96, 72, 9, 8, INK);
+  box(ctx, 94, 73, 3, 5, INK);
+  box(ctx, 95, 74, 2, 3, cold ? '#7fb4dc' : '#ffb35c');
+  box(ctx, 97, 73, 7, 6, cold ? '#a9d4f2' : '#ffb35c');
+  box(ctx, 102, 74, 2, 5, cold ? '#7fb4dc' : '#e08a35');
+  box(ctx, 97, 73, 7, 1, '#5b3a22');
+  if (cold) {
+    box(ctx, 97, 69, 5, 5, INK);
+    box(ctx, 98, 70, 3, 3, '#e8f7ff');
+    box(ctx, 100, 72, 1, 1, '#9fd0ee');
+    return;
+  }
+  // Two clouds of steam while there is time, one when it runs out.
+  for (const x of left > 1 / 3 ? [98, 102] : [100]) {
+    for (let i = 0; i < 3; i++) {
+      const sway = Math.floor(time * 2 + i + x) % 2;
+      box(ctx, x + sway, 69 - i * 2, 1, 2, `rgba(255, 255, 255, ${0.9 - i * 0.22})`);
+      box(ctx, x + sway - 1, 69 - i * 2, 1, 2, `rgba(120, 130, 150, ${0.45 - i * 0.1})`);
+    }
+  }
+}
+
+const REVIEW_ART: Record<NonNullable<PullRequest['review']> | 'unknown', { rows: Bitmap; back: string }> = {
+  approved: { rows: ['.....', '....w', 'w..w.', '.ww..', '.....'], back: '#2f9e5c' },
+  changes_requested: { rows: ['w...w', '.w.w.', '..w..', '.w.w.', 'w...w'], back: '#d3343f' },
+  pending: { rows: ['.....', '.....', 'w.w.w', '.....', '.....'], back: '#c07a1a' },
+  draft: { rows: ['w.w.w', '.....', 'w...w', '.....', 'w.w.w'], back: '#6a7088' },
+  unknown: { rows: ['.....', '.....', '.....', '.....', '.....'], back: '#6a7088' },
+};
+/** The post of the sign, at the far end of the desk. */
+const POST_X = 91;
+
+export const signWidth = ({ number }: PullRequest): number => smallTextWidth(`#${number}`) + 14;
+
+/** A sign with the pull request, and what the reviewers say. */
+export function drawPullRequest(ctx: Ctx, pr: PullRequest): void {
+  const { rows, back } = REVIEW_ART[pr.review ?? 'unknown'];
+  const width = signWidth(pr);
+  const left = POST_X + 3 - width;
+  box(ctx, POST_X - 1, 49, 4, GROUND - 49, INK);
+  box(ctx, POST_X, 49, 2, GROUND - 50, '#c98d5e');
+  box(ctx, left - 1, 39, width + 2, 11, INK);
+  box(ctx, left, 40, width, 9, '#fff8f0');
+  box(ctx, left, 40, 9, 9, back);
+  plot(ctx, rows, { w: '#ffffff' }, left + 4, 44);
+  drawSmallText(ctx, `#${pr.number}`, left + 11, 42, INK);
 }
 
 /** A pot on a camping stove, for commands that go on in the background. */

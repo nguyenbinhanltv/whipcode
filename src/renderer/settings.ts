@@ -12,6 +12,7 @@ import {
   BACKDROPS,
   LINES,
   MAX_DESKS,
+  MAX_COMMAND,
   MAX_LABEL_LENGTH,
   NEWS,
   SOUNDS,
@@ -272,7 +273,8 @@ function agentRow(agent: Agent): HTMLElement {
   if (status === 'missing' || status === 'broken') {
     return el('div', { className: 'row' }, label, el('small', {}, say(HOOK_LABELS[status])));
   }
-  if (status === 'on') label.append(connectionNote(agent));
+  // The plugin for Claude Code reports without any hooks in its settings.
+  if (status === 'on' || now.hooks[agent].heard !== null) label.append(connectionNote(agent));
   const button = el(
     'button',
     { type: 'button', id: `connect-${agent}`, onclick: () => api.connect(agent) },
@@ -514,14 +516,82 @@ function linesRow(kind: (typeof LINES)[number]): HTMLElement {
   return row(`lines-${kind}`, LINE_TITLES[kind], area);
 }
 
+// -- Commands -------------------------------------------------------------------
+
+const COMMAND_TITLES: Record<News, Text> = {
+  question: 'When someone needs you',
+  done: 'When a turn is done',
+  error: 'When something failed',
+};
+/** Commands you have changed but not saved. Half a command must never run, so nothing saves them for you. */
+const unsaved = new Map<News, string>();
+/** How the last try of a command ended. */
+const tries = new Map<News, number | null | 'running'>();
+
+function tryNote(news: News): HTMLElement | null {
+  const result = tries.get(news);
+  if (result === undefined) return null;
+  if (result === 'running') return el('small', {}, say('Testing...'));
+  if (result === 0) return el('small', {}, say('It worked.'));
+  const text = result === null ? say('It did not end by itself.') : say('It failed with exit code {0}.', result);
+  return el('small', { className: 'warning' }, text);
+}
+
+/** A command, and a button that saves it when it has changed, and tries it when it has not. */
+function commandRow(news: News): HTMLElement {
+  const saved = now.values.commands[news];
+  const field = el('input', {
+    type: 'text',
+    value: unsaved.get(news) ?? saved,
+    maxLength: MAX_COMMAND,
+    spellcheck: false,
+  });
+  const button = el('button', { type: 'button', id: `run-${news}` });
+  const update = (): void => {
+    const changed = field.value.trim() !== saved;
+    if (changed) unsaved.set(news, field.value);
+    else unsaved.delete(news);
+    button.textContent = say(changed ? 'Save' : 'Try');
+    button.disabled = !changed && (saved === '' || tries.get(news) === 'running');
+  };
+  const save = (): void => {
+    unsaved.delete(news);
+    tries.delete(news);
+    api.change({ commands: { ...now.values.commands, [news]: field.value.trim() } });
+  };
+  const attempt = async (): Promise<void> => {
+    tries.set(news, 'running');
+    render();
+    tries.set(news, await api.tryCommand(news));
+    render();
+  };
+  field.addEventListener('input', update);
+  field.addEventListener('keydown', ({ key }) => {
+    if (key === 'Enter' && unsaved.has(news)) save();
+  });
+  button.addEventListener('click', () => void (unsaved.has(news) ? save() : attempt()));
+  update();
+  const result = row(`command-${news}`, COMMAND_TITLES[news], field);
+  const note = tryNote(news);
+  if (note) result.querySelector('label')?.append(note);
+  result.append(button);
+  return result;
+}
+
+// -- The page -------------------------------------------------------------------
+
+type Written = HTMLTextAreaElement | HTMLInputElement;
+const isWritten = (field: Element | null): field is Written =>
+  field instanceof HTMLTextAreaElement || (field instanceof HTMLInputElement && field.type === 'text');
+
 /** What you are writing right now, which a redrawn page has to keep. */
 function draft(): (() => void) | null {
   const area = document.activeElement;
-  if (!(area instanceof HTMLTextAreaElement)) return null;
+  if (!isWritten(area)) return null;
   const { id, value, selectionStart, selectionEnd } = area;
   return () => {
     const fresh = document.getElementById(id);
-    if (!(fresh instanceof HTMLTextAreaElement)) return;
+    if (!isWritten(fresh)) return;
     fresh.value = value;
     fresh.setSelectionRange(selectionStart, selectionEnd);
   };
@@ -641,6 +711,16 @@ function render(): void {
       ...LINES.map(linesRow),
     ),
     el('p', {}, say('One line each, up to {0} characters. Leave it empty for the usual.', MAX_LABEL_LENGTH)),
+    section('Commands', ...NEWS.map(commandRow)),
+    el(
+      'p',
+      {},
+      say(
+        now.platform === 'win32'
+          ? 'Command lines that run on this computer, except when it is quiet. They can read %WHIPPER_WHO%, %WHIPPER_PROJECT% and %WHIPPER_TEXT%.'
+          : 'Command lines that run on this computer, except when it is quiet. They can read $WHIPPER_WHO, $WHIPPER_PROJECT and $WHIPPER_TEXT.',
+      ),
+    ),
     section('Projects', ...projectRows()),
     section(
       'Journal',

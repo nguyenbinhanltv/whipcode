@@ -107,6 +107,7 @@ p {
 button,
 select,
 textarea,
+input[type='text'],
 input[type='number'],
 input[type='time'] {
   min-height: 28px;
@@ -120,6 +121,11 @@ input[type='time'] {
 
 input[type='number'] {
   width: 68px;
+}
+
+input[type='text'] {
+  width: 250px;
+  font: 12px/1.5 ui-monospace, Consolas, monospace;
 }
 
 textarea {

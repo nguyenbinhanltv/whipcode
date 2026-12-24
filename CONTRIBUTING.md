@@ -56,6 +56,7 @@ recording.
 1. Add its name to `AGENTS` in `src/shared/types.ts`. `pnpm typecheck` then lists the places that need an entry
    for it, such as its colours, its voice and where its hook file goes.
 2. Add its hook file to `hooks/`, and send the hooks to `/hook/<agent>`.
+   An agent that loads a program instead of hooks gets a `script`, as OpenCode does.
 3. If its events or tools have new names, map them in `src/main/agent-hooks.ts` and add tests for them.
 4. Add it to the tables in the README, and say whether you tried it in the real agent.
 

@@ -23,6 +23,9 @@ export const VOICES: Record<Speaker, Voice> = {
   codex: { pitch: 392, wave: 'square', gain: 0.09 },
   grok: { pitch: 294, wave: 'sawtooth', gain: 0.15 },
   antigravity: { pitch: 622, wave: 'sine', gain: 0.115 },
+  cursor: { pitch: 349, wave: 'triangle', gain: 0.16 },
+  copilot: { pitch: 554, wave: 'square', gain: 0.08 },
+  opencode: { pitch: 262, wave: 'triangle', gain: 0.18 },
   other: { pitch: 440, wave: 'sine', gain: 0.13 },
 };
 

@@ -45,6 +45,7 @@ const cask = `cask "claude-whipper" do
   depends_on macos: :ventura
 
   app "Claude Whipper.app"
+  binary "#{appdir}/Claude Whipper.app/Contents/Resources/bin/whipper"
 
   uninstall quit: "dev.claude-whipper.app"
 

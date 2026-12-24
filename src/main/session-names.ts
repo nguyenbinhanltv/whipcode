@@ -5,7 +5,7 @@ import { RecentMap } from './recent';
 const KEEPS_NUMBER_FOR = 2 * 60 * 60 * 1000;
 
 interface Named {
-  /** The project and its worktree. Only sessions that share both need a number. */
+  /** The project, its worktree and its computer. Only sessions that share both need a number. */
   place: string;
   number: number;
   heard: number;
@@ -19,12 +19,12 @@ export class SessionNames {
 
   /** What to show instead of the project's name, if that is not enough. */
   nick(event: OverlayEvent): string | undefined {
-    const { agent, session, project, branch, title } = event;
+    const { agent, session, project, branch, machine, title } = event;
     const owner = session.split('/')[0] ?? '';
     const key = `${agent}/${owner}`;
     const known = this.named.get(key);
     // A subagent, or an event that does not say where it comes from.
-    const place = project === undefined ? known?.place : `${agent}/${project}/${branch ?? ''}`;
+    const place = project === undefined ? known?.place : `${agent}/${project}/${branch ?? ''}/${machine ?? ''}`;
     if (place === undefined) return title;
     const number = this.numberFor(key, place, known);
     if (event.gone && session === owner) this.named.delete(key);

@@ -18,20 +18,24 @@ async function ask(options: MessageBoxOptions): Promise<number> {
 
 /** Connects an agent, or disconnects one that is connected, after asking. */
 export async function connectAgent(installer: HookInstaller, agent: Agent, say: Say): Promise<void> {
-  const { name } = TARGETS[agent];
+  const { name, script } = TARGETS[agent];
   const path = installer.path(agent);
   const connected = installer.status(agent) === 'on';
-  const what = connected
+  const keeps = say('Everything else in the file stays, and a backup is saved next to it.');
+  const change = connected
     ? say('This removes the hooks of Claude Whipper from {0}.', path)
     : say(
         'This adds hooks to {0}, so {1} can tell the overlay what it is doing. They pass their data to this app on your computer only.',
         path,
         name,
       );
+  const plugin = connected
+    ? say('This removes the plugin {0}.', path)
+    : say('This adds the plugin {0}. It passes its data to this app on your computer only.', path);
   const answer = await ask({
     type: 'question',
     message: say(connected ? 'Disconnect {0}?' : 'Connect {0}?', name),
-    detail: `${what} ${say('Everything else in the file stays, and a backup is saved next to it.')}`,
+    detail: script ? plugin : `${change} ${keeps}`,
     buttons: [say(connected ? 'Disconnect' : 'Connect'), say('Cancel')],
     defaultId: 0,
     cancelId: 1,

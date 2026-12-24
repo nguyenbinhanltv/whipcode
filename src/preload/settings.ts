@@ -14,6 +14,7 @@ const api: SettingsApi = {
   connect: (agent) => ipcRenderer.send(IPC.settingsConnect, agent),
   test: (agent) => ipcRenderer.send(IPC.settingsTest, agent),
   hearSound: (sound) => ipcRenderer.send(IPC.settingsHearSound, sound),
+  tryCommand: (news) => ipcRenderer.invoke(IPC.settingsTryCommand, news) as Promise<number | null>,
   countDown: (minutes) => ipcRenderer.send(IPC.settingsCountDown, minutes),
   addPack: (name, files) =>
     ipcRenderer.invoke(IPC.settingsAddPack, name, files) as Promise<PackProblem | null>,

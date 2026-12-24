@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "hooks": {
+    "beforeSubmitPrompt": [
+      {
+        "command": "curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/cursor >/dev/null 2>&1; echo '{\"continue\":true}'",
+        "timeout": 3
+      }
+    ],
+    "postToolUse": [
+      {
+        "command": "curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/cursor >/dev/null 2>&1; echo '{}'",
+        "timeout": 3
+      }
+    ],
+    "postToolUseFailure": [
+      {
+        "command": "curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/cursor >/dev/null 2>&1; echo '{}'",
+        "timeout": 3
+      }
+    ],
+    "preCompact": [
+      {
+        "command": "curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/cursor >/dev/null 2>&1; echo '{}'",
+        "timeout": 3
+      }
+    ],
+    "stop": [
+      {
+        "command": "curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/cursor >/dev/null 2>&1; echo '{}'",
+        "timeout": 3
+      }
+    ],
+    "sessionEnd": [
+      {
+        "command": "curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/cursor >/dev/null 2>&1; echo '{}'",
+        "timeout": 3
+      }
+    ]
+  }
+}

@@ -16,17 +16,19 @@ export interface Bubble {
   project: string | null;
   /** The worktree, on a tab of its own. */
   branch: string | null;
+  /** The computer, on a tab in front of the project. */
+  machine: string | null;
   agent: Worker;
   /** Of the project's tab, instead of the agent's colour. */
   color: string | null;
   /** How full the context is in percent, on a second tab. */
   context: number | null;
-  /** How wide all tabs may get together. The name of the worktree is cut to fit. */
+  /** How wide all tabs may get together. The names of the computer and the worktree are cut to fit. */
   tabRoom: number;
 }
 
-/** A worktree with fewer letters than this says nothing, so its tab is wider than it should be. */
-const MIN_BRANCH = 5;
+/** A name with fewer letters than this says nothing, so its tab is wider than it should be. */
+const MIN_LETTERS = 5;
 
 /** From the first colour to the last, the context gets full. */
 const levelColor = (percent: number): string =>
@@ -35,7 +37,7 @@ const levelColor = (percent: number): string =>
 /** A speech bubble with its tail at `tail`, no further right than `right`. Returns its outline. */
 export function drawBubble(
   ctx: Ctx,
-  { text, project, branch, agent, color, context, tabRoom }: Bubble,
+  { text, project, branch, machine, agent, color, context, tabRoom }: Bubble,
   tail: number,
   right: number,
   time: number,
@@ -67,12 +69,15 @@ export function drawBubble(
   });
   const names = project ? [tab(project.toUpperCase(), color ?? BOT_COLORS[agent].body)] : [];
   const levels = context === null ? [] : [tab(`${context}%`, levelColor(context))];
-  if (branch) {
+  /** As much of a name as there is room for next to the other tabs. */
+  const cut = (name: string, shade: string) => {
     const free = tabRoom - [...names, ...levels].reduce((sum, { width }) => sum + width + 1, 0);
-    let title = branch.toUpperCase();
-    while (title.length > MIN_BRANCH && smallTextWidth(title) + 7 > free) title = title.slice(0, -1);
-    names.push(tab(title, '#5a6078'));
-  }
+    let title = name.toUpperCase();
+    while (title.length > MIN_LETTERS && smallTextWidth(title) + 7 > free) title = title.slice(0, -1);
+    return tab(title, shade);
+  };
+  if (machine) names.unshift(cut(machine, '#2f3547'));
+  if (branch) names.push(cut(branch, '#5a6078'));
   const tabs = [...names, ...levels];
   const top = y - 9 - rise;
   let left = Math.min(x + 2, right - tabs.reduce((sum, { width }) => sum + width + 2, 0));

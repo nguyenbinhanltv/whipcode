@@ -8,6 +8,7 @@ import {
   LINES,
   MAX_DESKS,
   MAX_LABEL_LENGTH,
+  MAX_COMMAND,
   MAX_LINES,
   NEWS,
   SCENE_SCALES,
@@ -58,6 +59,7 @@ const DEFAULTS: StoreData = {
   birthday: '',
   surprises: true,
   lines: { shout: [], answer: [], done: [] },
+  commands: { question: '', done: '', error: '' },
   quests: true,
   hotkey: DEFAULT_HOTKEY,
   jumpHotkey: '',
@@ -111,6 +113,17 @@ function parseLines(raw: unknown): StoreData['lines'] {
   return Object.fromEntries(lines) as StoreData['lines'];
 }
 
+/** One line each. */
+function parseCommands(raw: unknown): StoreData['commands'] {
+  const written = (raw ?? {}) as Record<string, unknown>;
+  const commands = NEWS.map((news) => {
+    const command = written[news];
+    const line = typeof command === 'string' ? command.replace(/[\r\n]+/g, ' ').trim() : '';
+    return [news, line.length > MAX_COMMAND ? '' : line];
+  });
+  return Object.fromEntries(commands) as StoreData['commands'];
+}
+
 /** `MM-DD`, or empty for anything that is no day of the year. */
 function parseBirthday(raw: unknown): string {
   const [, month, day] = /^(\d\d)-(\d\d)$/.exec(String(raw)) ?? [];
@@ -148,6 +161,7 @@ function parse(raw: unknown): StoreData {
     birthday: parseBirthday(data['birthday']),
     surprises: flag('surprises'),
     lines: parseLines(data['lines']),
+    commands: parseCommands(data['commands']),
     quests: flag('quests'),
     hotkey: keys('hotkey'),
     jumpHotkey: keys('jumpHotkey'),

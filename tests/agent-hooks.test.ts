@@ -283,11 +283,13 @@ test('context and limits come from the status line', () => {
     session: 'abc',
     context: 44,
     limits: [{ window: 'five_hour', used: 81, resetsAt: 1_800_000_000_000 }],
+    cache: null,
+    pr: null,
   });
 });
 
 test('a status line without numbers says nothing', () => {
-  const none = { session: '', context: null, limits: [] };
+  const none = { session: '', context: null, limits: [], cache: null, pr: null };
   for (const body of ['{}', '[]', '{"context_window":null}', '{"context_window":{"used_percentage":null}}']) {
     assert.deepEqual(readUsage(body), none, body);
   }

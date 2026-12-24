@@ -7,14 +7,22 @@ export const WHIPPER_STATES = ['idle', 'working', 'done', 'error', 'whip'] as co
 export type WhipperState = (typeof WHIPPER_STATES)[number];
 
 /** The coding agents the bot can act out. Also the `<tool>` in `POST /hook/<tool>`. */
-export const AGENTS = ['claude', 'codex', 'grok', 'antigravity'] as const;
+export const AGENTS = [
+  'claude',
+  'codex',
+  'grok',
+  'antigravity',
+  'cursor',
+  'copilot',
+  'opencode',
+] as const;
 export type Agent = (typeof AGENTS)[number];
 
 /** Whoever can sit at a desk: a coding agent, or any other program that reports in. */
 export const WORKERS = [...AGENTS, 'other'] as const;
 export type Worker = (typeof WORKERS)[number];
 
-/** Longest name of another program. More does not fit on the name plate. */
+/** Longest name of another program, or of another computer. More does not fit on the name plate. */
 export const MAX_NAME_LENGTH = 12;
 
 export interface OverlayEvent {
@@ -27,8 +35,12 @@ export interface OverlayEvent {
   label?: string;
   /** Name of the folder the session works in, in plain ASCII. */
   project?: string;
+  /** The whole path of that folder. It never leaves the main process. */
+  folder?: string;
   /** Name of the worktree, when it works in a second copy of the project. */
   branch?: string;
+  /** Name of the computer, when it is not this one, in plain ASCII. */
+  machine?: string;
   /** What you called the session yourself, in plain ASCII. */
   title?: string;
   /** How far the bot has come in this project, from 1 up. */
@@ -89,6 +101,9 @@ export type Volume = (typeof VOLUMES)[number];
 /** What there is to hear about, and what it can sound like. */
 export const NEWS = ['question', 'done', 'error'] as const;
 export type News = (typeof NEWS)[number];
+/** Command lines of yours to run for the news, or empty for none. */
+export type NewsCommands = Record<News, string>;
+export const MAX_COMMAND = 500;
 export const SOUNDS = ['doorbell', 'chime', 'low', 'harp', 'knock', 'bird', 'none'] as const;
 export type Sound = (typeof SOUNDS)[number];
 
@@ -145,12 +160,31 @@ export interface Limit {
   resetsAt: number | null;
 }
 
+/** The prompt cache of a session. While it is warm, going on is cheap and fast. */
+export interface Cache {
+  warm: boolean;
+  /** When it goes cold unless something happens, in milliseconds. */
+  expiresAt: number | null;
+  /** How long it stays warm after each answer, in seconds. */
+  lasts: number;
+}
+
+export const REVIEWS = ['approved', 'pending', 'changes_requested', 'draft'] as const;
+export interface PullRequest {
+  number: number;
+  /** What the reviewers say, if that is known. */
+  review: (typeof REVIEWS)[number] | null;
+}
+
 /** What Claude Code tells its status line, as far as we care. */
 export interface Usage {
   session: string;
   /** How full the context is, in percent. */
   context: number | null;
   limits: Limit[];
+  cache: Cache | null;
+  /** Of the branch the session works on. */
+  pr: PullRequest | null;
 }
 
 /** A PNG on its way from the settings window to a folder of its own. */
@@ -231,6 +265,7 @@ export interface Preferences extends Omit<OverlaySettings, 'quiet' | 'language' 
   quests: boolean;
   /** Note down how long agents worked and waited, per project. */
   journal: boolean;
+  commands: NewsCommands;
   /** Folder with your own characters, or empty for the built-in ones. */
   pack: string;
   /** Let Claude Code's status line report context and limits. */
@@ -300,6 +335,8 @@ export interface SettingsApi {
   test(agent: Agent): void;
   /** Plays a sound once. */
   hearSound(sound: Sound): void;
+  /** Runs your command for some news once. Returns its exit code, or null when it did not end by itself. */
+  tryCommand(news: News): Promise<number | null>;
   /** Starts a countdown, or stops it with null. */
   countDown(minutes: number | null): void;
   /** Returns what is wrong with the files, or null when the pack was added. */
@@ -466,6 +503,7 @@ export const IPC = {
   settingsTest: 'settings:test',
   settingsShow: 'settings:show',
   settingsHearSound: 'settings:hear-sound',
+  settingsTryCommand: 'settings:try-command',
   settingsCountDown: 'settings:count-down',
   settingsAddPack: 'settings:add-pack',
   settingsRemovePack: 'settings:remove-pack',

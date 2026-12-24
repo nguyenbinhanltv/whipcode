@@ -237,7 +237,7 @@ export class Scene implements Room {
   }
 
   private row(status: AgentStatus): SessionRow {
-    const { agent, session, canOpen, mark, name, branch, mode, context, level } = status;
+    const { agent, session, canOpen, mark, name, branch, machine, mode, context, level } = status;
     const project = status.nick ?? status.project;
     const { language } = this;
     const doing =
@@ -250,7 +250,8 @@ export class Scene implements Room {
     ].join(', ');
     const title = project ?? name ?? agent;
     const color = this.colorOf(status.project) ?? BOT_COLORS[agent].light;
-    return { agent, session, color, canOpen, mark, name: branch ? `${title} (${branch})` : title, text };
+    const place = [branch, machine].filter(Boolean).join(', ');
+    return { agent, session, color, canOpen, mark, name: place ? `${title} (${place})` : title, text };
   }
 
   mark({ agent, session }: Pick<SessionRow, 'agent' | 'session'>, mark: Mark | null): void {

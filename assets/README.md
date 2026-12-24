@@ -29,8 +29,8 @@ recover (57, 43).
 
 ## `claude-sheet.png`: 224 x 312, cells 56 x 52
 
-`codex-sheet.png`, `grok-sheet.png`, `antigravity-sheet.png` and `other-sheet.png` (for your own scripts and tools) work
-the same way. In a pack, `bot-sheet.png` stands in for every agent without a PNG of its own. An agent with neither keeps
+`codex-sheet.png`, `grok-sheet.png`, `antigravity-sheet.png`, `cursor-sheet.png`, `copilot-sheet.png`, `opencode-sheet.png`
+and `other-sheet.png` (for your own scripts and tools) work the same way. In a pack, `bot-sheet.png` stands in for every agent without a PNG of its own. An agent with neither keeps
 the built-in bot in its own colour.
 
 | Row | Animation | Frames |

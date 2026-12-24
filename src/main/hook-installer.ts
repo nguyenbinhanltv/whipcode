@@ -1,4 +1,13 @@
-import { copyFileSync, existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -6,7 +15,11 @@ import claudeHooks from '../../claude-hooks-snippet.json';
 import antigravityHooks from '../../hooks/antigravity.json';
 import claudeWindowsHooks from '../../hooks/claude-windows.json';
 import codexHooks from '../../hooks/codex.json';
+import copilotHooks from '../../hooks/copilot.json';
+import cursorHooks from '../../hooks/cursor.json';
+import cursorWindowsHooks from '../../hooks/cursor-windows.json';
 import grokHooks from '../../hooks/grok.json';
+import opencodePlugin from '../../hooks/opencode.plugin.js';
 import type { Agent, HookStatus } from '../shared/types';
 import { writeJson } from './json-file';
 import { DEFAULT_PORT } from './store';
@@ -23,7 +36,19 @@ interface Target {
   hooks: Json;
   /** For Windows, where nothing guarantees that there is a shell with `curl` and `||`. */
   windowsHooks?: Json;
+  /** A program for the agent to load, in a file that is all ours, instead of `hooks`. */
+  script?: string;
 }
+
+/** What the plugin for OpenCode sends itself, for the test of the connection. */
+const opencodeHooks: Json = {
+  hooks: Object.fromEntries(
+    ['UserPromptSubmit', 'PreToolUse', 'Stop'].map((event) => [
+      event,
+      [{ type: 'http', url: `http://127.0.0.1:${DEFAULT_PORT}/hook/opencode/${event}` }],
+    ]),
+  ),
+};
 
 export const TARGETS: Record<Agent, Target> = {
   claude: {
@@ -48,7 +73,31 @@ export const TARGETS: Record<Agent, Target> = {
     file: ['config', 'hooks.json'],
     hooks: antigravityHooks,
   },
+  cursor: {
+    name: 'Agents Window (Cursor)',
+    home: ['.cursor'],
+    file: ['hooks.json'],
+    hooks: cursorHooks,
+    windowsHooks: cursorWindowsHooks,
+  },
+  copilot: {
+    name: 'GitHub Copilot CLI',
+    home: ['.copilot'],
+    homeVariable: 'COPILOT_HOME',
+    file: ['hooks', 'claude-whipper.json'],
+    hooks: copilotHooks,
+  },
+  opencode: {
+    name: 'OpenCode',
+    home: ['.config', 'opencode'],
+    file: ['plugins', 'claude-whipper.js'],
+    hooks: opencodeHooks,
+    script: opencodePlugin,
+  },
 };
+
+/** Where a hook may keep its command or address. Copilot has one for each shell. */
+const COMMAND_KEYS = ['command', 'url', 'bash', 'powershell'] as const;
 
 const isObject = (value: unknown): value is Json =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -80,6 +129,8 @@ export class HookInstaller {
 
   status(agent: Agent): HookStatus {
     if (!existsSync(this.folder(agent))) return 'missing';
+    const script = this.script(agent);
+    if (script !== null) return this.scriptStatus(agent, script);
     let current: Json;
     try {
       current = this.read(agent).data;
@@ -102,13 +153,38 @@ export class HookInstaller {
 
   /** Returns the path of the backup, or null when there was no file to back up. */
   install(agent: Agent): string | null {
+    const script = this.script(agent);
+    if (script !== null) {
+      const path = this.path(agent);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, script);
+      return null;
+    }
     const { data, raw } = this.read(agent);
     return this.write(agent, this.merged(agent, this.without(agent, data)), raw);
   }
 
   uninstall(agent: Agent): string | null {
+    if (this.script(agent) !== null) {
+      rmSync(this.path(agent));
+      return null;
+    }
     const { data, raw } = this.read(agent);
     return this.write(agent, this.without(agent, data), raw);
+  }
+
+  /** Our program with the port that is really in use, for agents that load one. */
+  private script(agent: Agent): string | null {
+    return TARGETS[agent].script?.replaceAll(`127.0.0.1:${DEFAULT_PORT}/`, `127.0.0.1:${this.port}/`) ?? null;
+  }
+
+  private scriptStatus(agent: Agent, script: string): HookStatus {
+    const path = this.path(agent);
+    if (!existsSync(path)) return 'off';
+    const current = readFileSync(path, 'utf8');
+    if (current === script) return 'on';
+    // A file of the same name that is not ours stays as it is.
+    return current.includes(`/hook/${agent}`) ? 'outdated' : 'broken';
   }
 
   private folder(agent: Agent): string {
@@ -139,7 +215,7 @@ export class HookInstaller {
   }
 
   private isOurs(agent: Agent, entry: unknown): boolean {
-    const target = isObject(entry) ? (entry['command'] ?? entry['url']) : undefined;
+    const target = isObject(entry) ? COMMAND_KEYS.map((key) => entry[key]).find(Boolean) : undefined;
     if (typeof target !== 'string') return false;
     if (target.includes('/StatusLine')) {
       // The user may have built our address into a status line of their own.
@@ -220,6 +296,5 @@ const isHollow = (value: unknown): boolean =>
 /** A matcher group whose list of commands is gone. */
 const isEmptied = (value: unknown): boolean =>
   isObject(value) &&
-  !('command' in value) &&
-  !('url' in value) &&
+  !COMMAND_KEYS.some((key) => key in value) &&
   !('hooks' in value && !isHollow(value['hooks']));

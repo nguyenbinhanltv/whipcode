@@ -14,6 +14,7 @@ import {
   AGENTS,
   IPC,
   MARKS,
+  NEWS,
   SETTINGS_ACTIONS,
   SOUNDS,
   WORKERS,
@@ -35,6 +36,7 @@ import {
 import { ruleFor, type ProjectMark } from '../shared/projects';
 import { roughTime, say as translate, sayLabel, timeOfDay, type Language } from '../shared/strings';
 import { Attention, needsYou } from './attention';
+import { CommandRunner } from './commands';
 import { Connections } from './connections';
 import { Countdown } from './countdown';
 import {
@@ -47,6 +49,7 @@ import {
   saveWeekCard,
   type Say,
 } from './dialogs';
+import { Folders } from './folders';
 import { HookInstaller, TARGETS } from './hook-installer';
 import { startHookServer, type HookServer } from './hook-server';
 import { TEST_SESSION } from './hook-test';
@@ -145,6 +148,10 @@ async function main(): Promise<void> {
   let hookStatus = (): string => say('Hooks: starting...');
 
   const hosts = new HostApps();
+  const folders = new Folders(
+    (url) => void shell.openExternal(url).catch((error: unknown) => console.warn('[open]', error)),
+    (scheme) => app.getApplicationNameForProtocol(scheme) !== '',
+  );
   /** What you want from single sessions. Null is a decision too, against the rule of the project. */
   const marks = new RecentMap<Mark | null>();
   /** The latest news of every open session and subagent. */
@@ -276,7 +283,7 @@ async function main(): Promise<void> {
     shownWaiting = waiting;
   };
 
-  const broadcast = (news: OverlayEvent): void => {
+  const broadcast = ({ folder: _, ...news }: OverlayEvent): void => {
     const testing = news.session === TEST_SESSION;
     const asked = attention.openFor(news);
     const took = testing ? null : attention.hear(news);
@@ -305,12 +312,22 @@ async function main(): Promise<void> {
     journal.hear(event);
     if (needsYou(event) && event.mark !== 'muted' && !overlay.visible) notify(event);
     const long = store.get('notifyAfter') * 60;
+    if (event.mark !== 'muted' && !quiet) runCommand(event, asked === null, took);
     if (took !== null && long > 0 && took >= long && event.mark !== 'muted') {
       const news = say('Done in {0}!', roughTime(language(), took));
       informAbout(event, say('{0} is done', whoIs(event)), news);
     }
     if (event.state === 'done') refreshTray();
     showWaiting();
+  };
+
+  const commands = new CommandRunner(() => store.get('commands'));
+  /** Runs your own command when an event is news. `asks` says that its question has not been open before. */
+  const runCommand = (event: OverlayEvent, asks: boolean, took: number | null): void => {
+    const failed = event.state === 'error' && (event.turnOver === true || event.agent === 'other');
+    const finished = event.state === 'done' && !event.background && !event.session.includes('/');
+    const news = needsYou(event) && !failed ? (asks ? 'question' : null) : failed ? 'error' : finished ? 'done' : null;
+    if (news) void commands.run(news, { who: whoIs(event), event, took });
   };
 
   /** A whip the user asked for, so it also brings a hidden overlay back. */
@@ -377,6 +394,7 @@ async function main(): Promise<void> {
       const mark = markOf(seen);
       if (mark === 'hidden') {
         sessions.delete(key);
+        if (seen.project) folders.forget(seen.project);
         broadcast({ agent, session, state: 'idle', gone: true });
         continue;
       }
@@ -449,6 +467,7 @@ async function main(): Promise<void> {
 
   const tray = new AppTray({
     goTo,
+    newSession: (project) => void folders.start(project),
     snooze,
     toggleVisible: () => (overlay.visible ? overlay.hide() : overlay.show()),
     whip,
@@ -497,6 +516,7 @@ async function main(): Promise<void> {
         text: `${event.nick ?? event.project ?? whoIs(event)}: ${sayLabel(language(), event.label ?? 'Need input!')}`,
         since: timeOfDay(since),
       })),
+      newSessions: folders.available ? folders.projects : null,
       hookStatus: hookStatus(),
       hotkeyActive: hotkeysActive.hotkey,
       hooks: Object.fromEntries(
@@ -665,6 +685,13 @@ async function main(): Promise<void> {
   ipcMain.on(IPC.settingsHearSound, (event, sound: unknown) => {
     if (fromSettings(event) && SOUNDS.some((one) => one === sound)) send(IPC.sound, sound);
   });
+  ipcMain.handle(IPC.settingsTryCommand, (event, wanted: unknown) => {
+    const news = NEWS.find((one) => one === wanted);
+    if (!settingsWindow.owns(event.sender.id) || !news) return null;
+    const label = news === 'question' ? 'Allow Bash?' : news === 'error' ? 'Turn failed' : undefined;
+    const sample = { project: 'shop', ...(label ? { label } : {}) };
+    return commands.run(news, { who: TARGETS.claude.name, event: sample, took: news === 'done' ? 90 : null });
+  });
   ipcMain.on(IPC.settingsCountDown, (event, minutes: unknown) => {
     if (fromSettings(event)) countDown(minutes);
   });
@@ -721,6 +748,7 @@ async function main(): Promise<void> {
       if (process.platform === 'darwin') hosts.remember(event, hostApp);
       const mark = markOf(event);
       if (mark === 'hidden') return;
+      folders.remember(event, hostApp);
       const nick = names.nick(event);
       // A mark on a session holds for its subagents as well.
       const key = `${event.agent}/${event.session.split('/')[0]}`;

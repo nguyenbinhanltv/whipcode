@@ -2,6 +2,22 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.12.0] - 2026-12-24
+
+### Added
+
+- Three more agents: the Agents Window (Cursor), GitHub Copilot CLI and OpenCode
+- The `whipper` command: `whipper run pnpm test` gives any command a bot of its own
+- The hooks for Claude Code as a plugin
+- Sessions on other computers over SSH, with the name of the computer on a tab
+- Your own commands when someone needs you, a turn is done or something failed
+- **New Claude Session in** in the menu, for the projects the app has heard of
+- With **Show context and limits**, a cup of coffee that steams while the prompt cache is warm, and a sign with the pull request
+
+### Changed
+
+- The settings window says when Claude Code last reported in, also when the hooks come from the plugin
+
 ## [0.11.0] - 2026-12-24
 
 ### Added
@@ -19,6 +35,7 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 - Signs wait for each other instead of replacing the one that is up
 
+## [0.10.0] - 2026-12-24
 
 ### Added
 
@@ -193,6 +210,7 @@ Not published as a release.
 - A local hook server that follows Claude Code, Codex, Grok Build and Antigravity, with one state per session
 - Generated sounds and beep voices
 
+[0.12.0]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.12.0
 [0.11.0]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.11.0
 [0.10.0]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.10.0
 [0.9.0]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.9.0

@@ -15,6 +15,7 @@ import {
 } from '../shared/types';
 import { drawable } from '../shared/letters';
 import { AgentHooks, readUsage } from './agent-hooks';
+import { Echoes } from './echoes';
 
 const HOST = '127.0.0.1';
 const MAX_EVENT_BYTES = 4096;
@@ -88,6 +89,7 @@ export function parseEvent(body: string): OverlayEvent {
   const project = plain(field(data, 'project', MAX_PROJECT));
   // A slash would make it a subagent of another session.
   const session = field(data, 'session', MAX_SESSION).replaceAll('/', '_');
+  const machine = plain(field(data, 'machine', MAX_NAME_LENGTH));
   const tasks = parseTasks(data['tasks']);
   const agent = name === '' ? 'claude' : (AGENTS.find((one) => one === name.toLowerCase()) ?? 'other');
   return {
@@ -97,6 +99,7 @@ export function parseEvent(body: string): OverlayEvent {
     ...(agent === 'other' ? { name } : {}),
     ...(label ? { label } : {}),
     ...(project ? { project } : {}),
+    ...(machine ? { machine } : {}),
     ...(activity ? { activity: activity as Activity } : {}),
     ...(tasks ? { tasks } : {}),
     ...(end === true ? { gone: true } : {}),
@@ -115,6 +118,12 @@ async function readBody(req: IncomingMessage, limit: number): Promise<string> {
   return Buffer.concat(chunks).toString('utf8');
 }
 
+/** A name without its domain, or '' for anything else: some shells pass on `$(hostname)` as it is. */
+function machineName(header: unknown): string {
+  const [name = ''] = typeof header === 'string' ? header.trim().split('.') : [];
+  return /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name) ? name.slice(0, MAX_NAME_LENGTH) : '';
+}
+
 /** `/hook/<tool>`, or `/hook/<tool>/<event>` when the payload does not name the event. */
 const HOOK_PATH = /^\/hook\/([a-z]+)(?:\/([A-Za-z]+))?$/;
 
@@ -127,6 +136,7 @@ async function route(
   req: IncomingMessage,
   res: ServerResponse,
   hooks: AgentHooks,
+  echoes: Echoes,
   onEvent: OnEvent,
   onUsage: OnUsage,
 ): Promise<void> {
@@ -148,8 +158,10 @@ async function route(
   if (agent !== undefined) {
     if (!AGENTS.includes(agent as Agent)) throw new HttpError(404, 'unknown tool');
     if (req.method !== 'POST') throw new HttpError(405, 'use POST');
-    const { 'x-host-app': header, 'x-grok-hook-event': grok } = req.headers;
-    const hostApp = typeof header === 'string' ? header : undefined;
+    const { 'x-host-app': header, 'x-grok-hook-event': grok, 'x-via': via } = req.headers;
+    const machine = machineName(req.headers['x-machine']);
+    // An app on another computer is none that a click could open here.
+    const hostApp = typeof header === 'string' && machine === '' ? header : undefined;
     const body = await readBody(req, MAX_HOOK_BYTES);
     // Grok runs Claude's hooks as well as its own.
     if (agent === 'claude' && grok) return send(res, 200, {});
@@ -158,7 +170,10 @@ async function route(
       if (usage) onUsage(usage);
       return send(res, 200, {});
     }
-    for (const event of hooks.read(agent as Agent, eventName, body)) onEvent(event, hostApp);
+    if (agent === 'claude' && echoes.repeats(String(via), body)) return send(res, 200, {});
+    for (const event of hooks.read(agent as Agent, eventName, body)) {
+      onEvent(machine === '' ? event : { ...event, machine }, hostApp);
+    }
     return send(res, 200, {});
   }
   throw new HttpError(404, 'not found');
@@ -171,8 +186,9 @@ export function startHookServer(
   onUsage: OnUsage,
 ): Promise<HookServer> {
   const hooks = new AgentHooks();
+  const echoes = new Echoes();
   const server = createServer((req, res) => {
-    route(req, res, hooks, onEvent, onUsage).catch((error: unknown) => {
+    route(req, res, hooks, echoes, onEvent, onUsage).catch((error: unknown) => {
       if (res.headersSent) {
         res.destroy();
         return;

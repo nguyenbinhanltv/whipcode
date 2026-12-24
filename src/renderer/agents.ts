@@ -1,18 +1,29 @@
 import type {
   Activity,
+  Cache,
   Worker,
   Mark,
   Mode,
   OverlayEvent,
   Problem,
+  PullRequest,
   TaskCount,
   WhipperState,
 } from '../shared/types';
 
 export type BaseState = Exclude<WhipperState, 'whip'>;
 
+/** What a session's status line says about it. */
+export interface Gauge {
+  /** How full its context is in percent. */
+  readonly context: number | null;
+  readonly cache: Cache | null;
+  readonly pr: PullRequest | null;
+}
+const NO_GAUGE: Gauge = { context: null, cache: null, pr: null };
+
 /** What one session, or one subagent of it, is doing. */
-export interface AgentStatus {
+export interface AgentStatus extends Gauge {
   readonly agent: Worker;
   readonly session: string;
   /** What it calls itself, unless it is one of the known agents. */
@@ -20,6 +31,8 @@ export interface AgentStatus {
   readonly project: string | null;
   /** The worktree it works in, if that is not the project itself. */
   readonly branch: string | null;
+  /** The computer it runs on, unless it is this one. */
+  readonly machine: string | null;
   /** What to call it instead of `project`. */
   readonly nick: string | null;
   readonly mode: Mode | null;
@@ -42,15 +55,13 @@ export interface AgentStatus {
   readonly turnSince: number | null;
   /** How many seconds the turn that just finished took. */
   readonly took: number | null;
-  /** How full its context is in percent, if it says so. */
-  readonly context: number | null;
   /** Its subagents that are not resting. */
   readonly helpers: readonly AgentStatus[];
 }
 
 type Writable<T> = { -readonly [K in keyof T]: T[K] };
 
-interface Slot extends Writable<Omit<AgentStatus, 'helpers' | 'context'>> {
+interface Slot extends Writable<Omit<AgentStatus, 'helpers' | keyof Gauge>> {
   helpers: Map<string, Slot>;
   /** What to go back to when an error clears. */
   afterError: BaseState;
@@ -73,7 +84,7 @@ const WAITING_STALE_AFTER = 60 * 60;
 /** Two busy sessions take turns no faster than this, so the bot does not flicker. */
 const HOLD = 4;
 /** Sessions can vanish without a word, so do not remember all of them. */
-const MAX_CONTEXTS = 50;
+const MAX_GAUGES = 50;
 /** More than any other rank, so a pinned session never has to give up its seat. */
 const PINNED = 5;
 
@@ -83,6 +94,7 @@ const blank = (agent: Worker, session: string, now: number): Slot => ({
   name: null,
   project: null,
   branch: null,
+  machine: null,
   nick: null,
   mode: null,
   level: null,
@@ -117,7 +129,7 @@ export class AgentBoard {
   private seats: [Slot, ...(Slot | null)[]];
   private seq = 0;
   /** Kept apart from the slots, because a resting session loses its slot but not its context. */
-  private readonly contexts = new Map<string, number>();
+  private readonly gauges = new Map<string, Gauge>();
 
   constructor(private readonly now = (): number => Date.now() / 1000) {
     const first = blank('claude', '', this.now());
@@ -183,6 +195,7 @@ export class AgentBoard {
     owner.name = event.name ?? owner.name;
     owner.project = project ?? owner.project;
     owner.branch = event.branch ?? owner.branch;
+    owner.machine = event.machine ?? owner.machine;
     owner.nick = event.nick ?? null;
     owner.mode = event.mode ?? null;
     owner.level = event.level ?? owner.level;
@@ -220,13 +233,14 @@ export class AgentBoard {
     this.choose();
   }
 
-  /** Notes how full a session's context is. */
-  measure(agent: Worker, session: string, percent: number): void {
+  measure(agent: Worker, session: string, { context, cache, pr }: Gauge): void {
     const key = `${agent}/${session}`;
-    this.contexts.delete(key);
-    this.contexts.set(key, percent);
-    const oldest = this.contexts.keys().next().value;
-    if (this.contexts.size > MAX_CONTEXTS && oldest !== undefined) this.contexts.delete(oldest);
+    // Right after compacting, nobody knows how full the context is.
+    const known = context ?? this.gauges.get(key)?.context ?? null;
+    this.gauges.delete(key);
+    this.gauges.set(key, { context: known, cache, pr });
+    const oldest = this.gauges.keys().next().value;
+    if (this.gauges.size > MAX_GAUGES && oldest !== undefined) this.gauges.delete(oldest);
   }
 
   update(): void {
@@ -288,14 +302,14 @@ export class AgentBoard {
     const helpers = [...slot.helpers.values()].map((one) => ({
       ...one,
       helpers: [],
-      context: null,
+      ...NO_GAUGE,
     }));
-    const context = this.contexts.get(`${slot.agent}/${slot.session}`) ?? null;
+    const gauge = this.gauges.get(`${slot.agent}/${slot.session}`) ?? NO_GAUGE;
     const asking = asks(slot) ? undefined : [...slot.helpers.values()].find(asks);
-    if (!asking) return { ...slot, helpers, context };
+    if (!asking) return { ...slot, helpers, ...gauge };
     const { state, label, since } = asking;
     const passing = { activity: null, problem: null, took: null };
-    return { ...slot, state, label, since, ...passing, helpers, context };
+    return { ...slot, state, label, since, ...passing, helpers, ...gauge };
   }
 
   private choose(): void {

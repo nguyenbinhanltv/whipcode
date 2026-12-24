@@ -10,6 +10,7 @@ import {
   drawActivity,
   drawBlossom,
   drawCake,
+  drawCup,
   drawHelper,
   drawLamp,
   drawLevel,
@@ -18,10 +19,13 @@ import {
   drawPot,
   drawProblem,
   drawProgress,
+  drawPullRequest,
   drawPumpkin,
   drawStarLantern,
   drawStopwatch,
   drawStrikeSign,
+  signWidth,
+  warmth,
 } from './props';
 import type { Outfit } from './seasons';
 import {
@@ -38,6 +42,8 @@ const PANIC = 0.55;
 const OVERDRIVE = 3;
 const NAP_AFTER = 20;
 const REMARK_FOR = 3;
+/** Seconds before the prompt cache goes cold in which the bot says so. */
+const LAST_SIP = 60;
 /** Seconds a question may stay open before the bot takes the whip, and between two such lessons. */
 const PATIENCE = 10 * 60;
 const MAX_LESSONS = 3;
@@ -149,6 +155,8 @@ export class Desk {
   playing = false;
   /** Everybody has to stand. */
   standing = false;
+  /** The last moment of a warm cache that the bot has already told you about. */
+  private toldCold = 0;
   /** Which question it has hit back for, how old that was the last time, and how often it did. */
   private grudge = { since: 0, age: 0, lessons: 0 };
   /** Where the bubble was last drawn, in the coordinates of the bot's side. */
@@ -256,7 +264,9 @@ export class Desk {
   /** From the right edge of the screen to the left side of this desk and its props. */
   get width(): number {
     if (!this.status) return 0;
-    return MIN_SCENE_WIDTH - this.offset - (this.status.tasks ? 42 : 74);
+    const { tasks, pr } = this.status;
+    const left = pr === null ? 74 : Math.min(74, 92 - signWidth(pr));
+    return MIN_SCENE_WIDTH - this.offset - (tasks ? Math.min(42, left) : left);
   }
 
   /** Whether a point on the bot's side belongs to this desk. */
@@ -290,6 +300,7 @@ export class Desk {
     this.temper.update(dt);
     this.remark.left -= dt;
     if (!this.status) return;
+    this.warnOfCold(this.status);
     const wasPanicking = this.panic > 0;
     this.panic = Math.max(0, this.panic - dt);
     if (!wasPanicking) this.overdrive = Math.max(0, this.overdrive - dt);
@@ -301,6 +312,16 @@ export class Desk {
     this.litKeys = this.litKeys.filter((key) => (key.left -= dt) > 0);
     if (typing) this.pressKeys();
     this.emitAmbient(this.animation(this.status), dt * speed);
+  }
+
+  /** Going on before the cache is cold is cheaper and faster, so there is something to win. */
+  private warnOfCold(status: AgentStatus): void {
+    const expiresAt = status.cache?.warm ? status.cache.expiresAt : null;
+    if (expiresAt === null || expiresAt === this.toldCold || !this.leisurely) return;
+    const left = (expiresAt - Date.now()) / 1000;
+    if (left <= 0 || left > LAST_SIP) return;
+    this.toldCold = expiresAt;
+    this.say('Coffee gets cold!');
   }
 
   /** Lights a key under whichever hand just landed. */
@@ -399,6 +420,7 @@ export class Desk {
     if (status.tasks && (status.state !== 'idle' || status.label !== null)) {
       drawProgress(ctx, status.tasks, BOT_COLORS[status.agent].body);
     }
+    if (status.pr) drawPullRequest(ctx, status.pr);
     this.drawDecoration(ctx);
     this.drawTable(ctx, status.name ?? this.agent, room.colorOf(status.project));
     if (status.mode) drawMode(ctx, status.mode, room.time, room.calm);
@@ -434,10 +456,12 @@ export class Desk {
   }
 
   drawMug(ctx: Ctx): void {
-    if (!this.status || (!this.room.mugs && !this.watching)) return;
+    const { status, room, watching } = this;
+    if (!status || (!room.mugs && !watching && !status.cache)) return;
     ctx.translate(this.offset, 0);
-    if (this.watching) drawPot(ctx, this.room.time);
-    else drawMug(ctx);
+    if (watching) drawPot(ctx, room.time);
+    else if (room.mugs || !status.cache) drawMug(ctx);
+    else drawCup(ctx, warmth(status.cache), room.time);
     ctx.translate(-this.offset, 0);
   }
 

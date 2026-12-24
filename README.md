@@ -8,8 +8,9 @@
 
 A tiny pixel-art overlay for your desktop. At the left edge of the screen, a dev in a `DEADLINE`
 headband with a very long whip. At the right edge, a bot typing for its life. They stand at the
-bottom of the screen, stay out of the way of your clicks, and show what Claude Code, Codex, Grok Build
-and Antigravity are doing: which project, for how long, and whether one is waiting for you.
+bottom of the screen, stay out of the way of your clicks, and show what Claude Code, Codex, Grok Build,
+Antigravity, the Agents Window, GitHub Copilot CLI and OpenCode are doing: which project, for how long, and whether one
+is waiting for you.
 
 **It is visual only.** Cracking the whip plays an animation and some sounds. The app never sends
 `Ctrl+C`, keystrokes or signals to your terminal or any other program.
@@ -112,6 +113,8 @@ Run `pnpm dist` on the system you are building for.
   project is not shown, counted or noted down at all.
 - **Go to the session (macOS):** click the speech bubble or a line in the list of sessions, and the app the
   session runs in comes to the front. It opens the app, not the exact window or tab.
+- **New sessions:** **New Claude Session in** in the menu opens an empty session in the folder of a project the app has
+  heard of since it started, in the desktop app or in a terminal. Nothing is typed or sent for you.
 - **Something stuck:** when a busy session has not reported in for 5 minutes, the bot takes out a stopwatch
   and tells you. Long commands can be fine, so it only tells you once.
 - **Deadline:** choose **Deadline** in the menu, and the headband counts down. At the end an alarm rings, or you get
@@ -120,6 +123,13 @@ Run `pnpm dist` on the system you are building for.
   the rest of your screen. Project names are readable in it, so look at it before you share it.
 - **Context and limits:** see how full a Claude Code session is and how much of your limits is used. You have to
   [turn it on](#context-and-limits).
+- **Coffee and pull requests:** with the same setting, a cup on the desk steams while Claude Code's prompt cache is warm, and
+  has ice on it once the cache is cold. A sign next to the desk shows the pull request of the branch.
+- **Any command:** [`whipper run pnpm test`](#any-command) gives a command a bot of its own.
+- **Other computers:** a session on a server [over SSH](#sessions-on-other-computers) gets a desk too, with the name of the
+  server on a tab.
+- **Your own commands:** the settings window can [run a command of yours](#your-own-commands) when someone needs you, a turn
+  is done or something failed.
 - **The office cat:** it wanders around next to the desks, and sleeps on the keyboard of a bot that has nothing to do. Click it to
   stroke it.
 - **Games:** neighbours with work to do throw paper planes at each other. When both are only watching background commands, they
@@ -152,6 +162,7 @@ The menu itself has the most used settings:
 | Weapon          | See above                                                                          |
 | Sound           | Volume, beep voices, typing sound and music (both off by default), quiet hours     |
 | Look            | Size, opacity, number of desks, background, office cat, always on top, fewer flashes, full-screen apps, screen recording, position |
+| New Claude Session in | The projects the app has heard of since it started, if Claude Code is installed |
 | Deadline        | A countdown of 10, 25, 45 or 60 minutes. The settings window takes up to 240       |
 | Save the Last Seconds as GIF... | See above                                                          |
 | Reminders       | Open questions, and how long a silence may last                                    |
@@ -192,6 +203,9 @@ A bot has the colour and name plate of the agent it is acting out:
 | Codex       | Green  | `~/.codex/hooks.json`               | [`hooks/codex.json`](hooks/codex.json)                   |
 | Grok Build  | Grey   | `~/.grok/hooks/claude-whipper.json` | [`hooks/grok.json`](hooks/grok.json)                     |
 | Antigravity | Blue   | `~/.gemini/config/hooks.json`       | [`hooks/antigravity.json`](hooks/antigravity.json)       |
+| Agents Window (Cursor) | Teal | `~/.cursor/hooks.json`     | [`hooks/cursor.json`](hooks/cursor.json), on Windows [`hooks/cursor-windows.json`](hooks/cursor-windows.json) |
+| GitHub Copilot CLI | Pink | `~/.copilot/hooks/claude-whipper.json` | [`hooks/copilot.json`](hooks/copilot.json)     |
+| OpenCode    | Yellow | `~/.config/opencode/plugins/claude-whipper.js` | [`hooks/opencode.plugin.js`](hooks/opencode.plugin.js) |
 
 **From the menu:** choose **Connect Agents** and pick one. The app shows which file it will change, saves a
 copy next to it, and adds its own entries without touching yours. Pick it again to remove them. A file that
@@ -211,13 +225,14 @@ agents do not report the approval itself.
 
 The hooks pass their hook data, which includes commands and file contents, to the overlay on your
 machine. It reads only the names of the event, the tool, the working folder and the session, the ids of the session and its
-tasks, the permission mode, how many commands run in the background, how long a tool ran, and status flags. If you turn on context and limits, it also reads those percentages and when they reset. It does not store or log the rest. The journal keeps folder names, tool names and times for 30 days,
+tasks, the permission mode, how many commands run in the background, how long a tool ran, and status flags. If you turn on context and limits, it also reads those percentages and when they reset, how long the prompt cache stays warm, and the number of the pull request and what its reviewers say. For a session over SSH, it reads the name of that computer. The whole path of a folder stays in memory until you quit, for new sessions from the menu. It does not store or log the rest. The journal keeps folder names, tool names and times for 30 days,
 in a file on your computer. The levels keep folder names and a number of turns, also only there, until you forget them. To notice that you are back, the app asks the system how long ago you last touched the keyboard or mouse, never what you
 typed. On macOS the hooks also say which app the session runs
 in, so that a click can bring it to the front. If the overlay is closed, the hooks do nothing.
 
 The Claude Code and Codex files have been run with Claude Code 2.1.355 and Codex CLI 0.180 on macOS. The
-Grok and Antigravity files follow their published hook formats but have not been tried in those apps yet.
+files for Grok, Antigravity, the Agents Window, GitHub Copilot CLI and OpenCode follow their published formats but have not been
+tried in those apps yet.
 
 ### Claude Code
 
@@ -249,6 +264,17 @@ failures, so they do not slow Claude Code down or block it when the overlay is c
 On Windows, the menu adds [`hooks/claude-windows.json`](hooks/claude-windows.json) instead. There, Claude Code sends
 its events to the overlay itself, so you do not need Git Bash. Only `SessionEnd` runs a command, in PowerShell.
 
+#### As a plugin
+
+The same hooks are also a plugin for Claude Code, which adds no hooks to your settings file:
+
+```
+/plugin install whipper --marketplace nguyenbinhanltv/whipcode
+```
+
+Use the plugin or the menu, not both. If you have both, the app counts every event once. The plugin needs `sh` and `curl`, so
+use the menu on Windows. A plugin cannot add a status line, so it does not show context and limits by itself.
+
 #### Context and limits
 
 Turn on **Show context and limits** in the settings window. The speech bubble then shows how full the session's
@@ -258,6 +284,15 @@ context is, the list you see when you hover a bot also shows your 5-hour and wee
 Claude Code gives these numbers only to its [status line](https://code.claude.com/docs/en/statusline), so this works
 for sessions in a terminal, not in the desktop app. Limits are there for Claude subscriptions, not for API keys.
 The setting adds a status line that shows nothing and passes the numbers on.
+
+Two more things on the desk come from there:
+
+| What          | Meaning                                                                                     |
+| ------------- | ------------------------------------------------------------------------------------------- |
+| Steaming cup  | The prompt cache is warm, so your next message is cheaper and faster. Less steam: less than a third of its time is left |
+| `Coffee gets cold!` | A resting bot says so in the last minute                                              |
+| Cup with ice  | The cache is cold                                                                           |
+| `#123` on a sign | The pull request of the branch: a tick for approved, a cross for changes requested, dots for waiting, a dotted frame for a draft |
 
 There can be only one status line. If you have your own, the app keeps it and changes nothing. To have both, add one
 line to your script, after it has read its input into a variable, here `$input`:
@@ -282,6 +317,80 @@ Nothing to approve for hooks in `~/.grok/hooks`. On Windows the commands need Gi
 The same file covers the desktop app, the IDE and the CLI. Antigravity has no hook for approval prompts,
 so the bot only waits for you when the agent asks you a question.
 
+### Agents Window (Cursor)
+
+It tells hooks what a tool did only after it is done, so the bot shows the last thing the agent did. It has no hook for
+approvals and questions, so the bot cannot wait for you. It also runs the hooks of Claude Code, which the app ignores.
+
+### GitHub Copilot CLI
+
+The file has commands for macOS, Linux and Windows. Copilot refuses a tool when a hook fails, so these hooks always succeed.
+
+### OpenCode
+
+OpenCode has plugins instead of hooks. Ours is one file, for version 2 and for version 1 from 1.18.29. It sends the ids of
+sessions, the folder and the names of tools. Restart OpenCode after you connect it.
+
+### Any command
+
+`whipper run` shows a bot while a command runs, and how it ended. Everything else stays as it was: input, output, `Ctrl+C`
+and the exit code.
+
+```bash
+whipper run pnpm test
+```
+
+```bash
+whipper run --name Deploy ./deploy.sh
+```
+
+Homebrew installs `whipper` together with the app. Otherwise, add its folder to your `PATH`:
+
+- macOS: `/Applications/Claude Whipper.app/Contents/Resources/bin`
+- Windows: `%LOCALAPPDATA%\Programs\claude-whipper\resources\bin`
+
+The overlay hears about the name of the command, the folder and the exit code, never about the arguments. If the overlay is
+closed, the command runs all the same. `whipper say working "Uploading..." --name Backup` reports a single state from a
+script.
+
+### Sessions on other computers
+
+A session on a server can report to the overlay on your own computer through SSH. Add this to `~/.ssh/config` on your own
+computer, and connect again:
+
+```
+Host devbox
+  RemoteForward 4789 127.0.0.1:4789
+```
+
+Then install [the plugin](#as-a-plugin) in Claude Code on the server, or put [`bin/whipper`](bin/whipper) there. The name of the server shows on
+a dark tab. **Go to the session** and **New Claude Session in** are only for sessions on your own computer.
+
+While you are connected, every user and program on that server can reach the port. All they can do is show things on your overlay,
+which can also run [your own commands](#your-own-commands), so do this only on servers you trust.
+
+### Your own commands
+
+**Settings... > Commands** takes a command line for each kind of news: someone needs you, a turn is done, or something
+failed. It runs on your computer, in your home folder, as if you had typed it. It does not run while it is quiet, or for
+projects you muted or hid, and it is stopped after a minute. **Try** runs it with sample data. For example, on macOS:
+
+```bash
+say "$WHIPPER_PROJECT needs you"
+```
+
+| Variable          | Meaning                                                          |
+| ----------------- | ---------------------------------------------------------------- |
+| `WHIPPER_NEWS`    | `question`, `done` or `error`                                    |
+| `WHIPPER_WHO`     | Such as `Claude Code`                                            |
+| `WHIPPER_PROJECT` | The name of the project                                          |
+| `WHIPPER_MACHINE` | The other computer, for a session over SSH                       |
+| `WHIPPER_TEXT`    | Such as `Allow Bash?`                                            |
+| `WHIPPER_SECONDS` | How long the turn took, when it is done                          |
+
+On Windows, write `%WHIPPER_PROJECT%`. Characters that mean something to a shell are taken out of these values. Whatever your
+command sends anywhere is up to you.
+
 ### Your own scripts and tools
 
 Any program can have a bot of its own, for example a build, a deployment or another agent. The server listens on
@@ -299,31 +408,17 @@ curl -d '{"name":"Deploy","project":"shop","state":"working","label":"Uploading.
 | ---------- | --------------------------------------------------------------------------------------------- |
 | `state`    | `idle`, `working`, `done`, `error` or `whip`. The only field you have to send                 |
 | `label`    | Text for the speech bubble, up to 20 characters. `Need input!` with `idle` asks for you       |
-| `name`     | Who is reporting, up to 12 characters. `claude`, `codex`, `grok` and `antigravity` get the looks of that agent. Without a name it is Claude |
+| `name`     | Who is reporting, up to 12 characters. `claude`, `codex`, `grok`, `antigravity`, `cursor`, `copilot` and `opencode` get the looks of that agent. Without a name it is Claude |
 | `project`  | Name on the tab of the speech bubble, up to 20 characters                                     |
+| `machine`  | The computer it runs on, up to 12 characters, if it is another one                             |
 | `session`  | Any id, to tell apart several runs of the same program                                        |
 | `activity` | `read` or `web`, for a magnifier or a globe instead of typing                                 |
 | `tasks`    | Such as `{ "done": 2, "total": 5 }`, for the flip chart                                       |
 | `end`      | `true` when the program is finished, so that its bot leaves                                   |
 
-`done` and `error` clear by themselves after a few seconds. This shell function shows how any command goes:
+`done` and `error` clear by themselves after a few seconds.
 
-```bash
-tell_bot() {
-  curl -s -m 1 http://127.0.0.1:4789/event > /dev/null \
-    -d "{\"name\":\"${2##*/}\",\"session\":\"$$\",\"state\":\"$1\"}"
-}
-
-watched() {
-  local code=0
-  tell_bot working "$1"
-  "$@" || code=$?
-  if [ $code -eq 0 ]; then tell_bot done "$1"; else tell_bot error "$1"; fi
-  return $code
-}
-```
-
-`POST /hook/<tool>` takes the raw hook JSON of `claude`, `codex`, `grok` or `antigravity` and always
+`POST /hook/<tool>` takes the raw hook JSON of one of the agents above and always
 answers `{}`. If the JSON does not name its event, add it: `/hook/antigravity/Stop`.
 
 ## Configure it
@@ -356,6 +451,7 @@ you save changes to the file, because it writes the file too, then start it agai
 | `pack`            | The name of a folder in `packs`, next to `config.json`, or `""` for the built-in characters |
 | `volume`          | `low`, `medium` or `high`                                                             |
 | `sounds`          | A sound for `question`, `done` and `error`: `doorbell`, `chime`, `low`, `harp`, `knock`, `bird` or `none` |
+| `commands`        | [Command lines](#your-own-commands) for `question`, `done` and `error`, or `""` for none |
 | `notifyAfter`     | Minutes a turn has to take for a notification when it is done, up to 240, or 0 for never |
 | `projects`        | By name, such as `{ "shop": { "color": "teal", "mark": "pinned" } }`. Colours: `red`, `yellow`, `green`, `teal`, `blue`, `purple`, `pink`. Marks: `pinned`, `muted`, `hidden` |
 | `silenceAfter`    | Minutes without news before the bot takes out its stopwatch, up to 120, or 0 for never |
@@ -374,7 +470,8 @@ To use your own characters, see [`assets/README.md`](assets/README.md).
 
 - `src/main/`: window, tray, hotkey, hook server and settings. `agent-hooks.ts` translates each agent's
   hooks, `hook-installer.ts` writes them, `page-window.ts` and `dialogs.ts` talk to you, `packs.ts` keeps your own
-  characters, `connections.ts` and `hook-test.ts` check the hooks,
+  characters, `connections.ts` and `hook-test.ts` check the hooks, `echoes.ts` drops news that came twice, `commands.ts` runs your
+  commands, `folders.ts` starts new sessions,
   `session-names.ts` tells sessions apart, `attention.ts` knows who waits and what you missed, `presence.ts` whether you
   are there, `countdown.ts`, `reminders.ts`, `journal.ts`, `quests.ts` and `stats.ts` do what their names say
 - `src/preload/`: the only bridges between the two sides, one for each window
@@ -387,6 +484,8 @@ To use your own characters, see [`assets/README.md`](assets/README.md).
   `settings*.ts` (the settings window), and `journal.ts`, `charts.ts` and `week-card.ts` (the journal window)
 - `src/shared/`: `types.ts` (types and IPC channel names both sides use), `strings.ts` (every text, with its
   translation), `projects.ts` (colours and rules), `levels.ts` and `letters.ts` (what the pixel font can draw)
+- `bin/`: the `whipper` command
+- `hooks/`, `claude-hooks-snippet.json`, `plugin/` and `.claude-plugin/`: what goes to the agents
 - `Casks/` and `packaging/`: written by `scripts/packages.mjs` after each release
 
 There are no runtime dependencies. All art, icons, sounds and music are generated in code.
@@ -401,5 +500,5 @@ the project and what to check first, and [`CHANGELOG.md`](CHANGELOG.md) lists wh
 [MIT](LICENSE), © 2026 nguyenbinhanltv. You may use, change and share it, also commercially, as long as you keep
 the licence text.
 
-This is an unofficial fan project. It is not made or endorsed by the companies behind Claude, Codex, Grok or
-Antigravity, whose names belong to their owners.
+This is an unofficial fan project. It is not made or endorsed by the companies behind Claude, Codex, Grok,
+Antigravity, Cursor, GitHub Copilot or OpenCode, whose names belong to their owners.

@@ -49,7 +49,7 @@ try {
       check(`POST /event ${state}`, response.status === 200);
       await sleep(250);
     }
-    for (const agent of ['claude', 'codex', 'grok', 'antigravity']) {
+    for (const agent of ['claude', 'codex', 'grok', 'antigravity', 'cursor', 'copilot', 'opencode']) {
       const response = await fetch(`${base}/hook/${agent}/PreToolUse`, {
         method: 'POST',
         body: '{"tool_name":"Bash"}',

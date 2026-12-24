@@ -29,14 +29,12 @@ export class Gauges {
   constructor(private readonly board: AgentBoard) {}
 
   /** Returns something to say when a gauge has just passed one of the steps. */
-  read({ session, context, limits }: Usage): Warning | null {
+  read({ session, context, limits, cache, pr }: Usage): Warning | null {
     if (limits.length > 0) this.limits = limits;
+    this.board.measure('claude', session, { context, cache, pr });
     let warning: Warning | null = null;
-    if (context !== null) {
-      this.board.measure('claude', session, context);
-      if (this.passed(session, context)) {
-        warning = { text: 'Memory {0}% full', percent: context, account: false };
-      }
+    if (context !== null && this.passed(session, context)) {
+      warning = { text: 'Memory {0}% full', percent: context, account: false };
     }
     for (const { window, used } of limits) {
       if (this.passed(window, used)) {

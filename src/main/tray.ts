@@ -136,6 +136,8 @@ export interface TrayState {
   snoozedUntil: number | null;
   /** Sessions that need you, the most patient one first. */
   waiting: { event: OverlayEvent; text: string; since: string }[];
+  /** Projects to start a new session in, or null when Claude cannot be asked for one. */
+  newSessions: string[] | null;
   /** One line about the hook server, e.g. its address or why it is not running. */
   hookStatus: string;
   hotkeyActive: boolean;
@@ -154,6 +156,7 @@ export interface TrayActions {
   toggleVisible(): void;
   whip(): void;
   goTo(event: OverlayEvent): void;
+  newSession(project: string): void;
   /** Starts an hour of silence, or ends it. */
   snooze(on: boolean): void;
   change(settings: Partial<StoreData>): void;
@@ -246,6 +249,17 @@ function questMenu({ today, streak }: NonNullable<TrayState['quests']>, say: Say
   };
 }
 
+function newSessionMenu(projects: string[], say: Say, actions: TrayActions): MenuItemConstructorOptions {
+  const none = { label: say('Projects appear here after their first session.'), enabled: false };
+  return {
+    label: say('New Claude Session in'),
+    submenu:
+      projects.length === 0
+        ? [none]
+        : projects.map((project) => ({ label: project, click: () => actions.newSession(project) })),
+  };
+}
+
 export class AppTray {
   private readonly tray: Tray;
   private count = 0;
@@ -312,6 +326,7 @@ export class AppTray {
           ...(state.hotkeyActive ? { accelerator: hotkey, registerAccelerator: false } : {}),
           click: () => actions.whip(),
         },
+        ...(state.newSessions === null ? [] : [newSessionMenu(state.newSessions, say, actions)]),
         {
           label: say('Weapon'),
           submenu: choose(WEAPONS, weapon, (w) => say(WEAPON_LABELS[w]), (next) => ({ weapon: next })),

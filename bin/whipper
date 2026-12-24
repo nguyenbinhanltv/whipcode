@@ -1,0 +1,98 @@
+#!/bin/sh
+# Gives any command a bot of its own in Claude Whipper: whipper run pnpm test
+# It never passes on more than the name of the command, the folder and how it ended.
+
+PORT="${CLAUDE_WHIPPER_PORT:-4789}"
+
+usage() {
+  cat <<'END'
+Usage:
+  whipper run [--name NAME] [--] COMMAND [ARGUMENTS...]
+      Runs a command as usual, and shows a bot that works until it ends.
+  whipper say STATE [LABEL] [--name NAME]
+      Reports one state: idle, working, done, error or whip.
+  whipper help
+
+The overlay hears about the name of the command, the folder and how it ended, never about the
+arguments. If it is not running, nothing else changes. CLAUDE_WHIPPER_PORT sets another port.
+END
+}
+
+# Text that is safe between the quotes of a JSON string.
+plain() {
+  printf '%s' "$1" | tr -d '\000-\037\177"\\'
+}
+
+# tell STATE LABEL END
+tell() {
+  machine=''
+  if [ -n "${SSH_CONNECTION:-}" ]; then machine="$(hostname 2>/dev/null)"; machine="${machine%%.*}"; fi
+  folder="${PWD##*/}"
+  if [ "$PWD" = "${HOME:-}" ]; then folder='~'; fi
+  printf '{"state":"%s","label":"%s","name":"%s","project":"%s","session":"%s","machine":"%s","end":%s}' \
+    "$1" "$(plain "$2")" "$(plain "$name")" "$(plain "$folder")" "$session" "$(plain "$machine")" "$3" |
+    curl -s -m 1 -o /dev/null --data-binary @- "http://127.0.0.1:$PORT/event" 2>/dev/null || true
+}
+
+# A long command says now and then that it is still there, for as long as this script runs.
+heartbeat() {
+  trap 'kill "$nap" 2>/dev/null; exit 0' TERM
+  while :; do
+    sleep 120 &
+    nap=$!
+    wait "$nap"
+    kill -0 $$ 2>/dev/null || exit 0
+    tell working 'Running...' false
+  done
+}
+
+name=''
+session=$$
+case "${1:-help}" in
+  run)
+    shift
+    if [ "${1:-}" = --name ]; then
+      name="${2:-}"
+      shift
+      [ $# -eq 0 ] || shift
+    fi
+    if [ "${1:-}" = -- ]; then shift; fi
+    if [ $# -eq 0 ]; then usage >&2; exit 2; fi
+    [ -n "$name" ] || name="${1##*/}"
+
+    trap 'tell idle "" true; exit 130' INT
+    tell working 'Running...' false
+    heartbeat </dev/null >/dev/null 2>&1 &
+    beat=$!
+    # Ctrl+C is for the command. This script stays to report how it went.
+    trap : INT
+    "$@"
+    code=$?
+    kill "$beat" 2>/dev/null
+    wait "$beat" 2>/dev/null
+    case $code in
+      0) tell done '' true ;;
+      130 | 143) tell idle '' true ;;
+      *) tell error "Exit code $code" true ;;
+    esac
+    exit $code
+    ;;
+  say)
+    shift
+    state="${1:-}"
+    [ $# -eq 0 ] || shift
+    label=''
+    if [ $# -gt 0 ] && [ "$1" != --name ]; then label="$1"; shift; fi
+    if [ "${1:-}" = --name ]; then name="${2:-}"; fi
+    case "$state" in
+      idle | working | done | error | whip) ;;
+      *) usage >&2; exit 2 ;;
+    esac
+    [ -n "$name" ] || name=script
+    # Everything the same shell says is about the same bot.
+    session=$PPID
+    tell "$state" "$label" false
+    ;;
+  help | -h | --help) usage ;;
+  *) usage >&2; exit 2 ;;
+esac

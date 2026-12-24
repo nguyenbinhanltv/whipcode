@@ -13,6 +13,7 @@ try {
     bundle: true,
     platform: 'node',
     format: 'esm',
+    loader: { '.plugin.js': 'text' },
     outdir,
     outExtension: { '.js': '.mjs' },
     logLevel: 'warning',

@@ -101,7 +101,7 @@ test('stats survive a restart and unlock each achievement once', () => {
       strokes: 0,
       bestGroove: 0,
       questDays: 0,
-      finished: { claude: 1, codex: 1, grok: 0, antigravity: 0, other: 0 },
+      finished: { claude: 1, codex: 1, grok: 0, antigravity: 0, cursor: 0, copilot: 0, opencode: 0, other: 0 },
       projects: new Map([['shop', 1]]),
     });
     assert.deepEqual(unlocked.slice(3), ['Good Boss']);
@@ -274,7 +274,7 @@ test('a countdown ends once, stays for a minute and is gone', () => {
 test('the bot warns once at 80% and once at 95%', () => {
   const gauges = new Gauges(new AgentBoard());
   const context = (percent: number, session = 's'): number | null =>
-    gauges.read({ session, context: percent, limits: [] })?.percent ?? null;
+    gauges.read({ session, context: percent, limits: [], cache: null, pr: null })?.percent ?? null;
   assert.deepEqual([50, 79, 80, 85, 94, 95, 99].map((percent) => context(percent)), [
     null,
     null,
@@ -300,12 +300,14 @@ test('limits show until they reset', () => {
       { window: 'five_hour', used: 83, resetsAt: now + 60_000 },
       { window: 'seven_day', used: 41, resetsAt: null },
     ],
+    cache: null,
+    pr: null,
   };
   assert.deepEqual(gauges.read(usage), { text: '5h limit: {0}%', percent: 83, account: true });
   assert.match(gauges.lines('en', now)[0] ?? '', /^5h limit: 83%, resets /);
   assert.match(gauges.lines('vi', now)[0] ?? '', /^Hạn mức 5h: 83%, mở lại /);
   assert.deepEqual(gauges.lines('en', now + 120_000), ['Week limit: 41%']);
   // A session without limits does not erase what another one said.
-  gauges.read({ session: 'b', context: 10, limits: [] });
+  gauges.read({ session: 'b', context: 10, limits: [], cache: null, pr: null });
   assert.equal(gauges.lines('en', now).length, 2);
 });

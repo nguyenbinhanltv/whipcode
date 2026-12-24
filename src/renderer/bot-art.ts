@@ -9,6 +9,9 @@ export const BOT_COLORS: Record<Worker, { body: string; light: string; dark: str
   codex: { body: '#2f9e86', light: '#57c4a9', dark: '#1e7261' },
   grok: { body: '#5a6072', light: '#7f869b', dark: '#3e4354' },
   antigravity: { body: '#4b7bec', light: '#7ca2ff', dark: '#2f56b5' },
+  cursor: { body: '#2193b8', light: '#52bfe0', dark: '#156a87' },
+  copilot: { body: '#cf5793', light: '#ee86b8', dark: '#9c3a6b' },
+  opencode: { body: '#b3851a', light: '#dcae44', dark: '#825e0d' },
   other: { body: '#8a5cc2', light: '#b48ae6', dark: '#653f96' },
 };
 

@@ -1,0 +1,14 @@
+{
+  "name": "whipcode",
+  "owner": {
+    "name": "nguyenbinhanltv"
+  },
+  "description": "Claude Whipper, a pixel-art overlay for coding agents.",
+  "plugins": [
+    {
+      "name": "whipper",
+      "source": "./plugin",
+      "description": "Shows your sessions in the Claude Whipper overlay. Needs the app, on this computer or at the other end of an SSH connection."
+    }
+  ]
+}

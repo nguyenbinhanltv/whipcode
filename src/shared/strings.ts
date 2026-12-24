@@ -37,6 +37,8 @@ const VIETNAMESE = {
   'Watching a job': 'Canh 1 việc nền',
   'Watching {0} jobs': 'Canh {0} việc nền',
   'Asleep till {0}': 'Ngủ đến {0}',
+  'Coffee gets cold!': 'Cà phê sắp nguội!',
+  'Exit code {0}': 'Mã thoát {0}',
   'Good morning!': 'Chào buổi sáng!',
   'Ouch!': 'Ái da!',
   'Paper jam!': 'Kẹt giấy rồi!',
@@ -132,6 +134,18 @@ const VIETNAMESE = {
   'Language': 'Ngôn ngữ',
   'Same as the System': 'Theo hệ thống',
   'Connect Agents': 'Kết nối agent',
+  'New Claude Session in': 'Phiên Claude mới trong',
+  'Commands': 'Lệnh của bạn',
+  'When someone needs you': 'Khi có ai cần bạn',
+  'When a turn is done': 'Khi xong một lượt',
+  'When something failed': 'Khi có lỗi',
+  'Save': 'Lưu',
+  'Try': 'Chạy thử',
+  'It worked.': 'Chạy tốt.',
+  'It failed with exit code {0}.': 'Bị lỗi, mã thoát {0}.',
+  'It did not end by itself.': 'Nó không tự kết thúc.',
+  'Command lines that run on this computer, except when it is quiet. They can read $WHIPPER_WHO, $WHIPPER_PROJECT and $WHIPPER_TEXT.': 'Dòng lệnh chạy trên máy này, trừ khi đang giờ yên lặng. Lệnh đọc được $WHIPPER_WHO, $WHIPPER_PROJECT và $WHIPPER_TEXT.',
+  'Command lines that run on this computer, except when it is quiet. They can read %WHIPPER_WHO%, %WHIPPER_PROJECT% and %WHIPPER_TEXT%.': 'Dòng lệnh chạy trên máy này, trừ khi đang giờ yên lặng. Lệnh đọc được %WHIPPER_WHO%, %WHIPPER_PROJECT% và %WHIPPER_TEXT%.',
   'not installed': 'chưa cài',
   'connect...': 'kết nối...',
   'connected': 'đã kết nối',
@@ -277,6 +291,9 @@ const VIETNAMESE = {
     'Thao tác này thêm hook vào {0} để {1} báo cho overlay biết đang làm gì. Dữ liệu chỉ gửi tới app này trên máy bạn.',
   'Everything else in the file stays, and a backup is saved next to it.':
     'Phần còn lại của file giữ nguyên, và có bản sao lưu nằm cạnh.',
+  'This adds the plugin {0}. It passes its data to this app on your computer only.':
+    'Thao tác này thêm plugin {0}. Plugin chỉ gửi dữ liệu cho app này trên máy bạn.',
+  'This removes the plugin {0}.': 'Thao tác này bỏ plugin {0}.',
   'Connect': 'Kết nối',
   'Disconnect': 'Ngắt kết nối',
   'Update': 'Cập nhật',
@@ -456,7 +473,9 @@ export function sayLabel(language: Language, label: string): string {
   const [, tool] = /^Allow (.+)\?$/.exec(label) ?? [];
   if (tool !== undefined) return say(language, 'Allow {0}?', tool);
   const [, denied] = /^Denied: (.+)$/.exec(label) ?? [];
-  return denied === undefined ? label : say(language, 'Denied: {0}', denied);
+  if (denied !== undefined) return say(language, 'Denied: {0}', denied);
+  const [, code] = /^Exit code (\d+)$/.exec(label) ?? [];
+  return code === undefined ? label : say(language, 'Exit code {0}', code);
 }
 
 /** `1m 20s`, for times where half a minute makes a difference. */

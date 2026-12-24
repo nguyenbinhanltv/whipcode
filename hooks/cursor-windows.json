@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "hooks": {
+    "beforeSubmitPrompt": [
+      {
+        "command": "try { Invoke-RestMethod -Method Post -Uri http://127.0.0.1:4789/hook/cursor -Body ($input | Out-String) -TimeoutSec 1 | Out-Null } catch {}; '{\"continue\":true}'",
+        "timeout": 3
+      }
+    ],
+    "postToolUse": [
+      {
+        "command": "try { Invoke-RestMethod -Method Post -Uri http://127.0.0.1:4789/hook/cursor -Body ($input | Out-String) -TimeoutSec 1 | Out-Null } catch {}; '{}'",
+        "timeout": 3
+      }
+    ],
+    "postToolUseFailure": [
+      {
+        "command": "try { Invoke-RestMethod -Method Post -Uri http://127.0.0.1:4789/hook/cursor -Body ($input | Out-String) -TimeoutSec 1 | Out-Null } catch {}; '{}'",
+        "timeout": 3
+      }
+    ],
+    "preCompact": [
+      {
+        "command": "try { Invoke-RestMethod -Method Post -Uri http://127.0.0.1:4789/hook/cursor -Body ($input | Out-String) -TimeoutSec 1 | Out-Null } catch {}; '{}'",
+        "timeout": 3
+      }
+    ],
+    "stop": [
+      {
+        "command": "try { Invoke-RestMethod -Method Post -Uri http://127.0.0.1:4789/hook/cursor -Body ($input | Out-String) -TimeoutSec 1 | Out-Null } catch {}; '{}'",
+        "timeout": 3
+      }
+    ],
+    "sessionEnd": [
+      {
+        "command": "try { Invoke-RestMethod -Method Post -Uri http://127.0.0.1:4789/hook/cursor -Body ($input | Out-String) -TimeoutSec 1 | Out-Null } catch {}; '{}'",
+        "timeout": 3
+      }
+    ]
+  }
+}

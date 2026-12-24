@@ -1,11 +1,14 @@
 import { homedir } from 'node:os';
 import {
   MAX_LABEL_LENGTH,
+  REVIEWS,
   type Agent,
+  type Cache,
   type Limit,
   type Mode,
   type OverlayEvent,
   type Problem,
+  type PullRequest,
   type TaskCount,
   type Usage,
 } from '../shared/types';
@@ -22,7 +25,10 @@ import { RecentMap } from './recent';
  */
 
 type Json = Record<string, unknown>;
-type State = Omit<OverlayEvent, 'agent' | 'session' | 'project' | 'branch' | 'title' | 'mode'>;
+type State = Omit<
+  OverlayEvent,
+  'agent' | 'session' | 'project' | 'folder' | 'branch' | 'title' | 'mode'
+>;
 
 const THINKING: State = { state: 'working', label: 'Thinking...' };
 const NEW_TURN: State = { ...THINKING, newTurn: true };
@@ -74,6 +80,9 @@ const EDIT_TOOLS = new Set([
   'writetofile',
   'replacefilecontent',
   'multireplacefilecontent',
+  'patch',
+  'create',
+  'delete',
 ]);
 const RUN_TOOLS = new Set([
   'bash',
@@ -81,6 +90,8 @@ const RUN_TOOLS = new Set([
   'execcommand',
   'runcommand',
   'runterminalcommand',
+  'shell',
+  'runprogram',
 ]);
 const READ_TOOLS = new Set([
   'read',
@@ -95,6 +106,8 @@ const READ_TOOLS = new Set([
   'listdirectory',
   'codebasesearch',
   'findbyname',
+  'view',
+  'list',
 ]);
 const WEB_TOOLS = new Set([
   'webfetch',
@@ -106,6 +119,7 @@ const ASK_TOOLS = new Set([
   'askuserquestion',
   'askquestion',
   'requestuserinput',
+  'askuser',
 ]);
 
 /** Tools that wait for you, or for subagents that report their own tools. */
@@ -191,6 +205,8 @@ function toolUse(event: string, payload: Json): OverlayEvent['used'] {
 function toState(agent: Agent, event: string, payload: Json): State | null {
   switch (event) {
     case 'userpromptsubmit':
+    case 'userpromptsubmitted':
+    case 'beforesubmitprompt':
       return NEW_TURN;
     case 'preinvocation':
       return THINKING;
@@ -205,10 +221,14 @@ function toState(agent: Agent, event: string, payload: Json): State | null {
       // Antigravity reports a failed tool in `error`, MCP tools in Codex as `isError`.
       const failed =
         text(payload, 'error') !== '' || asObject(payload['tool_response'])['isError'] === true;
-      return failed ? ERROR : THINKING;
+      if (failed) return ERROR;
+      // The Agents Window only tells us afterwards, so show what it has just done.
+      return agent === 'cursor' ? beforeTool(toolName(payload)) : THINKING;
     }
     case 'posttoolusefailure':
       return ERROR;
+    case 'erroroccurred':
+      return payload['recoverable'] === false ? TURN_FAILED : ERROR;
     case 'stopfailure':
       return FAILURES[squash(text(payload, 'error'))] ?? TURN_FAILED;
     case 'permissionrequest':
@@ -228,7 +248,12 @@ function toState(agent: Agent, event: string, payload: Json): State | null {
       // Grok sends it right after every turn, where it would cut the celebration short.
       return type === 'idleprompt' && agent === 'claude' ? IDLE : null;
     }
+    case 'agentstop':
     case 'stop': {
+      if (agent === 'cursor') {
+        const status = text(payload, 'status');
+        return status === 'aborted' ? IDLE : status === 'error' ? TURN_FAILED : DONE;
+      }
       // Grok sends one more Stop while the session closes; only a finished turn is a win.
       const reason = text(payload, 'reason');
       if (reason !== '' && reason !== 'end_turn') return null;
@@ -261,6 +286,8 @@ const plainName = (name: string): string =>
 interface Place {
   project: string;
   branch: string;
+  /** The path of the project itself, or '' when only its copy is known. */
+  folder: string;
 }
 
 /** Where agents keep second copies of a project, and which folders name the project and the copy. */
@@ -270,21 +297,28 @@ const WORKTREES: readonly { home: string; project: number; branch: number | null
   { home: '.codex', project: 3, branch: null }, // ~/.codex/worktrees/<number>/<project>
 ];
 
+const firstText = (list: unknown): string => {
+  const first: unknown = Array.isArray(list) ? list[0] : undefined;
+  return typeof first === 'string' ? first : '';
+};
+
 /** The project a working folder belongs to: its last part, unless it is a worktree. */
 function placeOf(payload: Json): Place {
-  const paths = payload['workspacePaths'];
-  const first: unknown = Array.isArray(paths) ? paths[0] : undefined;
+  // A shell can be anywhere inside the project, so the folders of the window come first.
   const folder =
-    text(payload, 'cwd', 'workspaceRoot') || (typeof first === 'string' ? first : '');
+    firstText(payload['workspace_roots']) ||
+    text(payload, 'cwd', 'workspaceRoot') ||
+    firstText(payload['workspacePaths']);
   // The home folder is named after its owner, which nobody needs to see on screen.
-  if (folder === homedir()) return { project: '~', branch: '' };
+  if (folder === homedir()) return { project: '~', branch: '', folder: '' };
   const parts = folder.split(/[\\/]/).filter(Boolean);
   const at = parts.lastIndexOf('worktrees') - 1;
   const known = at >= 0 ? WORKTREES.find(({ home }) => home === parts[at]) : undefined;
   const project = known && parts[at + known.project];
-  if (!project) return { project: plainName(parts.at(-1) ?? ''), branch: '' };
+  if (!project) return { project: plainName(parts.at(-1) ?? ''), branch: '', folder };
   const branch = known.branch === null ? '' : (parts[at + known.branch] ?? '');
-  return { project: plainName(project), branch: plainName(branch) };
+  const root = /^(.+)[\\/]\.claude[\\/]worktrees[\\/]/.exec(folder)?.[1] ?? '';
+  return { project: plainName(project), branch: plainName(branch), folder: root };
 }
 
 const MODES: Record<string, Mode> = {
@@ -324,7 +358,25 @@ function percentage(source: Json): number | null {
   return typeof value === 'number' && value >= 0 ? Math.min(100, Math.round(value)) : null;
 }
 
-/** Context and limits, from what Claude Code passes to its status line. */
+const LASTS: Record<string, number> = { '5m': 5 * 60, '1h': 60 * 60 };
+
+function readCache(payload: Json): Cache | null {
+  const { warm, ttl, expires_at: expires } = asObject(payload['prompt_cache']);
+  if (typeof warm !== 'boolean') return null;
+  return {
+    warm,
+    expiresAt: typeof expires === 'number' ? expires * 1000 : null,
+    lasts: LASTS[String(ttl)] ?? 5 * 60,
+  };
+}
+
+function readPullRequest(payload: Json): PullRequest | null {
+  const { number, review_state: state } = asObject(payload['pr']);
+  if (typeof number !== 'number' || !Number.isInteger(number) || number < 1) return null;
+  return { number, review: REVIEWS.find((review) => review === state) ?? null };
+}
+
+/** Context, limits, cache and pull request, from what Claude Code passes to its status line. */
 export function readUsage(body: string): Usage | null {
   let payload: Json;
   try {
@@ -343,6 +395,8 @@ export function readUsage(body: string): Usage | null {
     session: text(payload, 'session_id').slice(0, MAX_ID),
     context: percentage(asObject(payload['context_window'])),
     limits,
+    cache: readCache(payload),
+    pr: readPullRequest(payload),
   };
 }
 
@@ -370,11 +424,14 @@ export class AgentHooks {
       // The event in the URL is enough for most states.
       payload = {};
     }
+    // The Agents Window runs Claude's hooks as well as its own.
+    if (agent === 'claude' && text(payload, 'cursor_version') !== '') return [];
     const event = squash(eventName ?? text(payload, 'hook_event_name', 'hookEventName'));
     // A subagent shares its parent's session id, but works and asks for permission on its own.
-    const parent = text(payload, 'session_id', 'sessionId', 'conversationId').slice(0, MAX_ID);
+    const ids = ['conversation_id', 'session_id', 'sessionId', 'conversationId'];
+    const parent = text(payload, ...ids).slice(0, MAX_ID);
     this.countTasks(`${agent}/${parent}`, event, payload);
-    const subagent = text(payload, 'agent_id').slice(0, MAX_ID);
+    const subagent = text(payload, agent === 'copilot' ? 'agentId' : 'agent_id').slice(0, MAX_ID);
     const { title, mode } = this.traitsOf(`${agent}/${parent}`, payload, subagent !== '');
     let state = toState(agent, event, payload);
     if (!state) return [];
@@ -395,6 +452,7 @@ export class AgentHooks {
         session,
         ...state,
         ...(place.project ? { project: place.project } : {}),
+        ...(place.folder ? { folder: place.folder } : {}),
         ...(place.branch ? { branch: place.branch } : {}),
         ...(title ? { title } : {}),
         ...(mode ? { mode } : {}),
