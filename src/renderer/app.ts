@@ -9,10 +9,11 @@ import {
   type Worker,
 } from '../shared/types';
 import { Sfx } from './audio';
+import { BackdropLayer } from './backdrops';
 import { drawBotSheet } from './bot-art';
 import { drawDevSheet, type DevLook } from './dev-art';
 import { labelToolbar, wireMouse } from './mouse';
-import { canvas } from './page';
+import { byId, canvas } from './page';
 import { Replay } from './replay';
 import { Scene, type Sheets } from './scene';
 import { isDark, outfitFor, type Outfit } from './seasons';
@@ -26,17 +27,27 @@ declare global {
 
 /** How often to look whether it is dark, or another season. */
 const CALENDAR_MS = 60_000;
+
+interface Loop {
+  /** Call after new input: a resting scene should not make a whip wait for its next frame. */
+  wake(): void;
+  /** Nothing moves while nobody can see it. */
+  pause(paused: boolean): void;
+}
+
 /** Fits the canvas to the window and returns its width in art pixels. */
-function sizeCanvas(): number {
+function sizeCanvas(others: readonly HTMLCanvasElement[]): number {
   // Every art pixel must cover a whole number of screen pixels, or fractional display
   // scaling (125%, 175%) makes some wider than others. Round down so the scene fits.
   const dpr = window.devicePixelRatio;
   const scale = Math.max(1, Math.floor((window.innerHeight / SCENE_HEIGHT) * dpr)) / dpr;
   const width = Math.max(MIN_SCENE_WIDTH, Math.floor(window.innerWidth / scale));
-  canvas.width = width;
-  canvas.height = SCENE_HEIGHT;
-  canvas.style.width = `${width * scale}px`;
-  canvas.style.height = `${SCENE_HEIGHT * scale}px`;
+  for (const layer of [canvas, ...others]) {
+    layer.width = width;
+    layer.height = SCENE_HEIGHT;
+    layer.style.width = `${width * scale}px`;
+    layer.style.height = `${SCENE_HEIGHT * scale}px`;
+  }
   return width;
 }
 
@@ -47,7 +58,13 @@ function sceneContext(): CanvasRenderingContext2D {
   return context;
 }
 
-function runLoop(scene: Scene, ctx: CanvasRenderingContext2D, replay: Replay): () => void {
+function runLoop(
+  scene: Scene,
+  ctx: CanvasRenderingContext2D,
+  backdrop: BackdropLayer,
+  replay: Replay,
+): Loop {
+  let paused = false;
   let last = performance.now();
   let timer = 0;
   let frame = 0;
@@ -58,6 +75,7 @@ function runLoop(scene: Scene, ctx: CanvasRenderingContext2D, replay: Replay): (
     scene.update(dt);
     ctx.imageSmoothingEnabled = false;
     scene.draw(ctx);
+    backdrop.draw(scene.deskWidth, scene.time, scene.dark, scene.officeCat);
     replay.capture(ctx, now);
     schedule();
   };
@@ -72,11 +90,17 @@ function runLoop(scene: Scene, ctx: CanvasRenderingContext2D, replay: Replay): (
   };
   scene.draw(ctx);
   schedule();
-  // Call after new input: a resting scene should not make a whip wait for its next frame.
-  return () => {
+  const wake = (): void => {
     window.clearTimeout(timer);
     cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(tick);
+    if (!paused) frame = requestAnimationFrame(tick);
+  };
+  return {
+    wake,
+    pause: (next) => {
+      paused = next;
+      wake();
+    },
   };
 }
 
@@ -114,7 +138,8 @@ async function start(): Promise<void> {
   let { sprites } = initial;
   let current = latest ?? settings;
   showSound(current);
-  let outfit: Outfit = outfitFor(new Date());
+  let outfit: Outfit = outfitFor(new Date(), current.birthday);
+  const backdrop = new BackdropLayer(byId('backdrop', HTMLCanvasElement));
   let endsAt = deadline;
   const look = (): DevLook => ({
     character: current.character,
@@ -144,39 +169,53 @@ async function start(): Promise<void> {
     scene.calm = current.reduceMotion || stillness.matches;
     scene.silenceAfter = current.silenceAfter;
     scene.projects = current.projects;
+    scene.officeCat = current.officeCat;
+    scene.revenge = current.revenge;
+    backdrop.kind = current.backdrop;
   };
   showLess();
   stillness.addEventListener('change', showLess);
   applySettings = (next) => {
-    const before = JSON.stringify(look());
+    const lookBefore = JSON.stringify(look());
     const redrawn = next.spriteRevision !== current.spriteRevision;
     current = next;
     showSound(next);
     showLess();
     scene.weapon = next.weapon;
+    const before = outfit;
+    outfit = outfitFor(new Date(), next.birthday);
+    if (outfit === 'birthday' && before !== outfit) scene.congratulate();
     if (redrawn) {
       void api.sprites().then((sources) => {
         sprites = sources;
         return dress();
       });
-    } else if (JSON.stringify(look()) !== before) {
+    } else if (JSON.stringify(look()) !== lookBefore) {
       void dress();
     }
   };
   window.setInterval(() => {
     const now = new Date();
     scene.dark = isDark(now);
-    if (outfitFor(now) === outfit) return;
-    outfit = outfitFor(now);
+    const next = outfitFor(now, current.birthday);
+    if (next === outfit) return;
+    outfit = next;
+    if (outfit === 'birthday') scene.congratulate();
     void dress();
   }, CALENDAR_MS);
 
-  const resize = (): void => scene.resize(sizeCanvas());
+  const resize = (): void => scene.resize(sizeCanvas([backdrop.canvas]));
   resize();
   window.addEventListener('resize', resize);
   const ctx = sceneContext();
   const replay = new Replay();
-  const wake = runLoop(scene, ctx, replay);
+  const { wake, pause } = runLoop(scene, ctx, backdrop, replay);
+  if (outfit === 'birthday') scene.congratulate();
+  // The page cannot see this for itself: macOS keeps drawing panels that are hidden.
+  api.onShown((shown) => {
+    pause(!shown);
+    if (!shown) sfx.accompany(false);
+  });
   deliver = (event) => {
     scene.handle(event);
     wake();
@@ -195,7 +234,7 @@ async function start(): Promise<void> {
   });
   api.onCaptureReplay(() => {
     replay
-      .save(scene.dark)
+      .save(scene.dark, backdrop.picture)
       .then((gif) => api.saveReplay(gif))
       .catch((error: unknown) => console.error('[replay]', error));
   });

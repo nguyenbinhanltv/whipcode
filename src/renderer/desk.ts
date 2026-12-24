@@ -9,6 +9,7 @@ import type { Particles } from './particles';
 import {
   drawActivity,
   drawBlossom,
+  drawCake,
   drawHelper,
   drawLamp,
   drawMode,
@@ -16,6 +17,8 @@ import {
   drawPot,
   drawProblem,
   drawProgress,
+  drawPumpkin,
+  drawStarLantern,
   drawStopwatch,
   drawStrikeSign,
 } from './props';
@@ -34,6 +37,9 @@ const PANIC = 0.55;
 const OVERDRIVE = 3;
 const NAP_AFTER = 20;
 const REMARK_FOR = 3;
+/** Seconds a question may stay open before the bot takes the whip, and between two such lessons. */
+const PATIENCE = 10 * 60;
+const MAX_LESSONS = 3;
 
 const WORK_LABELS = ['Thinking...', 'Editing...', 'Running...'] as const;
 const WORK_LABEL_FOR = 2.6;
@@ -136,6 +142,12 @@ export class Desk {
   private litKeys: { column: number; row: number; left: number }[] = [];
   /** Something the bot says for a moment, in place of what it is doing. */
   private remark = { text: '', left: 0 };
+  /** The bot holds the whip: over its head, stretched out towards the dev, or by its side. */
+  arm: 'up' | 'out' | 'down' | null = null;
+  /** It plays with a neighbour, so it is awake. */
+  playing = false;
+  /** Which question it has hit back for, how old that was the last time, and how often it did. */
+  private grudge = { since: 0, age: 0, lessons: 0 };
   /** Where the bubble was last drawn, in the coordinates of the bot's side. */
   private bubble: Rect | null = null;
 
@@ -165,6 +177,42 @@ export class Desk {
       const { body, light } = BOT_COLORS[status.agent];
       particles.confetti(this.offset + BOT_X, 58, 14, [body, light]);
     }
+  }
+
+  private get unbothered(): boolean {
+    return this.panic === 0 && !this.temper.onStrike && this.arm === null;
+  }
+
+  /** Nothing to do until you come up with something. */
+  get leisurely(): boolean {
+    const { status } = this;
+    if (!status || !this.unbothered || status.state !== 'idle') return false;
+    return status.label === null && status.problem === null && status.helpers.length === 0;
+  }
+
+  /** In the mood for a paper plane. */
+  get playful(): boolean {
+    return this.leisurely || (this.unbothered && this.status?.state === 'working');
+  }
+
+  get napping(): boolean {
+    return this.status !== null && this.animation(this.status) === 'nap';
+  }
+
+  /** You have kept its question waiting for too long, once again. */
+  get fedUp(): boolean {
+    const { status, grudge } = this;
+    const asks = status && status.state === 'idle' && status.label !== null;
+    if (!asks || status.problem || status.mark === 'muted' || !this.unbothered) return false;
+    if (grudge.since !== status.since) this.grudge = { since: status.since, age: 0, lessons: 0 };
+    const { age, lessons } = this.grudge;
+    return lessons < MAX_LESSONS && this.room.since(status.since) >= age + PATIENCE;
+  }
+
+  /** It is about to hit back. */
+  avenge(): void {
+    const { since, lessons } = this.grudge;
+    this.grudge = { since, age: this.room.since(since), lessons: lessons + 1 };
   }
 
   say(text: Text, ...values: number[]): void {
@@ -285,6 +333,7 @@ export class Desk {
   private animation(status: AgentStatus): BotAnimation {
     const { state, label, activity, since, helpers, background } = status;
     if (this.panic > 0) return 'panic';
+    if (this.arm) return this.arm === 'up' ? 'cheer' : 'idle';
     if (this.overdrive > 0) return 'type';
     if (this.temper.onStrike) return 'idle';
     switch (state) {
@@ -298,6 +347,7 @@ export class Desk {
         // A label such as `Allow Bash?` means the bot is waiting on you, not sleeping.
         const resting = label === null && helpers.length === 0 && background === 0;
         const { room } = this;
+        if (this.playing) return 'idle';
         if (asleep(status)) return room.sinceWhip > 3 ? 'nap' : 'idle';
         return resting && Math.min(room.since(since), room.sinceWhip) > NAP_AFTER ? 'nap' : 'idle';
       }
@@ -330,15 +380,37 @@ export class Desk {
     if (status.tasks && (status.state !== 'idle' || status.label !== null)) {
       drawProgress(ctx, status.tasks, BOT_COLORS[status.agent].body);
     }
-    if (room.dark) drawLamp(ctx);
-    else if (room.outfit === 'tet') drawBlossom(ctx);
+    this.drawDecoration(ctx);
     this.drawTable(ctx, status.name ?? this.agent, room.colorOf(status.project));
     if (status.mode) drawMode(ctx, status.mode, room.time, room.calm);
     this.drawBot(ctx, status);
+    if (this.arm === 'out') this.drawArm(ctx);
     this.drawSituation(ctx, status);
     if (this.temper.onStrike) drawStrikeSign(ctx, room.time);
     this.drawHelpers(ctx, status);
     ctx.translate(-this.offset, 0);
+  }
+
+  /** Something for the holiday, or else a lamp when it is dark. */
+  private drawDecoration(ctx: Ctx): void {
+    const { outfit, dark, time } = this.room;
+    if (outfit === 'halloween') drawPumpkin(ctx, time, dark);
+    else if (outfit === 'midautumn') drawStarLantern(ctx, time, dark);
+    else if (outfit === 'birthday') drawCake(ctx, time, dark);
+    else if (dark) drawLamp(ctx);
+    else if (outfit === 'tet') drawBlossom(ctx);
+  }
+
+  /** The bot's arm with the handle of the whip, across the desk. */
+  private drawArm(ctx: Ctx): void {
+    const { body, dark } = BOT_COLORS[this.agent];
+    box(ctx, 90, 69, 20, 7, INK);
+    box(ctx, 94, 68, 9, 9, INK);
+    box(ctx, 102, 70, 8, 5, body);
+    box(ctx, 102, 74, 8, 1, dark);
+    box(ctx, 95, 69, 7, 7, '#fff8f0');
+    box(ctx, 91, 71, 4, 2, '#a86c38');
+    box(ctx, 91, 73, 4, 1, '#7a4a24');
   }
 
   drawMug(ctx: Ctx): void {
@@ -409,7 +481,7 @@ export class Desk {
     if (animation === 'panic') {
       const progress = 1 - this.panic / PANIC;
       y -= Math.round(Math.sin(Math.min(1, progress * 1.25) * Math.PI) * 13);
-    } else if (animation === 'cheer') {
+    } else if (animation === 'cheer' && !this.arm) {
       y -= Math.round(Math.abs(Math.sin(room.since(status.since) * 6)) * 5);
     }
     // White for as long as the hit freezes everything.

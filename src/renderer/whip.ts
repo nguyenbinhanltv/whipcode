@@ -1,5 +1,5 @@
 import type { Weapon } from '../shared/types';
-import { drawWeapon } from './props';
+import { drawGust, drawWeapon } from './props';
 import { WHIP_ANCHORS, type DevAnimation } from './sprites';
 import { DEV_POS, INK, STRIKE, type Ctx, type Point } from './stage';
 
@@ -107,6 +107,7 @@ export class Whip<T extends { readonly offset: number }> {
       return drawWeapon(ctx, weapon, hand.x, hand.y, t === null ? 0 : 3);
     }
     t = (t - this.windup) / this.swing;
+    if (weapon === 'fan') return this.drawFan(ctx, hand, strike, t);
     if (t < 1) {
       const height = Math.sin(Math.PI * t) * (14 + 22 * this.distance);
       const x = hand.x + (strike.x - hand.x) * t;
@@ -122,6 +123,14 @@ export class Whip<T extends { readonly offset: number }> {
       return drawWeapon(ctx, weapon, strike.x - 4 - fall * 16, y, -Math.floor(fall * 4));
     }
     drawWeapon(ctx, weapon, hand.x, hand.y);
+  }
+
+  /** The fan stays in the hand. What crosses the screen is the wind. */
+  private drawFan(ctx: Ctx, hand: Point, strike: Point, t: number): void {
+    drawWeapon(ctx, 'fan', hand.x - 3, hand.y);
+    const after = ((t - 1) * this.swing) / (CRACK_HOLD + this.recover);
+    if (t < 1) drawGust(ctx, hand.x + (strike.x - hand.x) * t, 60, 1);
+    else if (after < 1) drawGust(ctx, strike.x + 14 + after * 40, 58, 1 - after);
   }
 
   private lashCurve(clock: number): Lash {

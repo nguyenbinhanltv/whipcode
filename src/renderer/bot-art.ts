@@ -1,4 +1,5 @@
 import type { Worker } from '../shared/types';
+import { drawPartyHat, drawRabbitEars } from './dev-art';
 import type { Outfit } from './seasons';
 import { BOT_LAYOUT, plot, renderSheet, type BotAnimation, type Rect } from './sprites';
 
@@ -78,6 +79,17 @@ function drawBotFrame(
       const half = 2 + Math.round(row * 1.75);
       body(28 - half, 3 + row, half * 2, 1, row % 3 === 2 ? '#cfae72' : '#ecd6a0');
     }
+  }
+  else if (outfit === 'midautumn') drawRabbitEars(body, 18);
+  else if (outfit === 'birthday') drawPartyHat(body, 28, 12);
+  else if (outfit === 'halloween') {
+    // A pumpkin, hollowed out and worn as a cap.
+    body(16, 7, 24, 7, '#f08a2c');
+    body(14, 9, 28, 5, '#f08a2c');
+    for (const x of [19, 27, 35]) body(x, 7, 2, 7, '#c9641a');
+    body(14, 13, 28, 1, '#c9641a');
+    body(26, 3, 3, 4, '#5a9f4a');
+    body(29, 4, 4, 2, '#5a9f4a');
   }
   // Ear caps, which raised arms would cover.
   if (!armsUp) {

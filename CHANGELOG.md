@@ -2,6 +2,22 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.10.0] - 2026-12-24
+
+### Added
+
+- The bot whips back when a question has waited for 10 minutes. You can turn it off
+- Three weapons: a honeycomb slipper, a feather duster and a palm-leaf fan
+- An office cat that wanders around, sleeps on idle keyboards and likes to be stroked
+- Bots at neighbouring desks throw paper planes, or play table tennis while they wait for background commands
+- Backgrounds: a coffee shop, a server room and a beach
+- Outfits for the Mid-Autumn Festival and Halloween, and a cake on your birthday if you enter it
+- Quiet chip music while agents work, off by default
+
+### Fixed
+
+- On macOS, a hidden overlay kept drawing in the background. Now it rests
+
 ## [0.9.0] - 2026-12-24
 
 ### Added
@@ -161,6 +177,7 @@ Not published as a release.
 - A local hook server that follows Claude Code, Codex, Grok Build and Antigravity, with one state per session
 - Generated sounds and beep voices
 
+[0.10.0]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.10.0
 [0.9.0]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.9.0
 [0.8.0]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.8.0
 [0.7.0]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.7.0

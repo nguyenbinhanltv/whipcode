@@ -18,11 +18,16 @@ body {
   user-select: none;
 }
 
+#backdrop,
 #scene {
   position: absolute;
   right: 0;
   bottom: 0;
   image-rendering: pixelated;
+}
+
+#backdrop {
+  pointer-events: none;
 }
 
 .hot {

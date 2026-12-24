@@ -9,12 +9,14 @@ import {
 import { say as translate, type Language, type Text } from '../shared/strings';
 import {
   AGENTS,
+  BACKDROPS,
   MAX_DESKS,
   NEWS,
   SOUNDS,
   VOLUMES,
   WEAPONS,
   type Agent,
+  type Backdrop,
   type HookStatus,
   type Hotkey,
   type News,
@@ -165,6 +167,9 @@ const WEAPON_NAMES: Record<Weapon, Text> = {
   feather: 'Feather',
   keyboard: 'Keyboard',
   fish: 'Fish',
+  slipper: 'Honeycomb Slipper',
+  duster: 'Feather Duster',
+  fan: 'Palm Leaf Fan',
 };
 const previews = new Map<Weapon, HTMLCanvasElement>();
 const coil = new Whip({ offset: 0 }, () => {}, () => {});
@@ -225,6 +230,12 @@ const SIZES: readonly (readonly [Size, Text])[] = [
   ['medium', 'Medium'],
   ['large', 'Large'],
 ];
+const BACKDROP_NAMES: Record<Backdrop, Text> = {
+  none: 'No Background',
+  cafe: 'Coffee Shop',
+  servers: 'Server Room',
+  beach: 'Beach',
+};
 const VOLUME_NAMES: Record<Volume, Text> = { low: 'Low', medium: 'Medium', high: 'High' };
 
 const HOOK_LABELS: Record<HookStatus, Text> = {
@@ -437,6 +448,41 @@ function opacityRow(): HTMLElement {
   return result;
 }
 
+/** A day and a month. The year is nobody's business. */
+function birthdayRow(): HTMLElement {
+  const { birthday } = now.values;
+  const [month = '', day = ''] = birthday.split('-');
+  const two = (value: number): string => String(value).padStart(2, '0');
+  const monthName = (index: number): string =>
+    new Date(2024, index, 1).toLocaleString(now.language, { month: 'long' });
+  const change = (nextMonth: string, nextDay: string): void => {
+    if (!nextMonth || !nextDay) return api.change({ birthday: '' });
+    const last = new Date(2024, Number(nextMonth), 0).getDate();
+    api.change({ birthday: `${nextMonth}-${two(Math.min(Number(nextDay), last))}` });
+  };
+  const days = select(
+    Array.from({ length: 31 }, (_, i) => [two(i + 1), String(i + 1)] as const),
+    day,
+    (next) => change(month || '01', next),
+  );
+  days.id = 'birthday-day';
+  days.ariaLabel = say('Birthday: day');
+  days.hidden = !birthday;
+  const months = select(
+    [
+      ['', say('No birthday')] as const,
+      ...Array.from({ length: 12 }, (_, i) => [two(i + 1), monthName(i)] as const),
+    ],
+    month,
+    (next) => change(next, day || '01'),
+  );
+  months.ariaLabel = say('Birthday: month');
+  const note = 'Party hats and a cake on that day. It stays on this computer.';
+  const result = row('birthday', 'Birthday', months, note);
+  months.before(days);
+  return result;
+}
+
 function render(): void {
   const { values } = now;
   document.documentElement.lang = now.language;
@@ -504,6 +550,15 @@ function render(): void {
           (desks) => api.change({ desks }),
         ),
       ),
+      row(
+        'backdrop',
+        'Background',
+        select(BACKDROPS.map((one) => [one, say(BACKDROP_NAMES[one])] as const), values.backdrop, (backdrop) =>
+          api.change({ backdrop }),
+        ),
+      ),
+      toggle('officeCat', 'Office Cat', 'Click the cat to stroke it.'),
+      birthdayRow(),
       toggle('alwaysOnTop', 'Always on Top'),
       toggle('reduceMotion', 'Reduce Flashes and Shaking'),
       mac() ? toggle('hideOverFullScreen', 'Hide over Full-Screen Apps') : null,
@@ -522,12 +577,14 @@ function render(): void {
       ...NEWS.map(newsRow),
       toggle('voice', 'Beep Voices'),
       toggle('typing', 'Typing Sound'),
+      toggle('music', 'Music While Agents Work'),
       quietRow(),
       snoozeRow(),
     ),
     section(
       'Reminders',
       toggle('remindQuestions', 'Remind me of open questions'),
+      toggle('revenge', 'A bot whips back after 10 minutes without an answer'),
       silenceRow(),
       notifyRow(),
       toggle('welcomeBack', 'Tell me what I missed when I come back'),

@@ -11,6 +11,7 @@ import { Reminders } from '../src/main/reminders';
 import { Stats } from '../src/main/stats';
 import { isNewer } from '../src/main/version';
 import { AgentBoard } from '../src/renderer/agents';
+import { OfficeCat } from '../src/renderer/cat';
 import { Gauges } from '../src/renderer/gauges';
 import { isDark, outfitFor } from '../src/renderer/seasons';
 import { Temper } from '../src/renderer/temper';
@@ -139,7 +140,44 @@ test('outfits follow the calendar', () => {
     assert.equal(day(tet), 'tet', tet);
   }
   assert.equal(day('2026-03-10'), 'plain');
+  assert.equal(day('2026-10-31'), 'halloween');
+  assert.equal(day('2026-11-01'), 'plain');
+  // The full moon of the eighth month is on 25 September 2026 and 15 September 2027.
+  assert.equal(day('2026-09-25'), 'midautumn');
+  assert.equal(day('2027-09-15'), 'midautumn');
+  assert.equal(day('2026-10-05'), 'plain');
   assert.ok(isDark(at('23:00')) && isDark(at('05:00')) && !isDark(at('12:00')));
+});
+
+test('your birthday comes before every other holiday, and every year', () => {
+  const day = (iso: string, birthday: string): string =>
+    outfitFor(new Date(`${iso}T12:00:00`), birthday);
+  assert.equal(day('2026-12-24', '12-24'), 'birthday');
+  assert.equal(day('2026-12-25', '12-24'), 'santa');
+  assert.equal(day('2027-02-28', '02-29'), 'birthday');
+  assert.equal(day('2028-02-28', '02-29'), 'plain');
+  assert.equal(day('2028-02-29', '02-29'), 'birthday');
+  assert.equal(day('2026-07-01', ''), 'plain');
+});
+
+test('the cat sleeps on the keyboard only while nobody needs it', () => {
+  const random = mock.method(Math, 'random', () => 0.2);
+  try {
+    const cat = new OfficeCat();
+    const office = { desksFrom: 74, free: 300, keyboardFree: true };
+    const run = (seconds: number, now = office): void => {
+      for (let t = 0; t < seconds; t += 0.05) cat.update(0.05, now);
+    };
+    run(30);
+    assert.ok(cat.covers(124, 75), 'it has jumped onto the keyboard');
+    run(4, { ...office, keyboardFree: false });
+    assert.ok(!cat.covers(124, 75), 'and leaves when somebody wants to type');
+    assert.ok(cat.head && cat.head.x < 74, 'back to its place on the floor');
+    run(1, { ...office, free: 20 });
+    assert.equal(cat.head, null, 'there is no cat without room for one');
+  } finally {
+    random.mock.restore();
+  }
 });
 
 test('times are written short', () => {

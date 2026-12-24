@@ -44,6 +44,9 @@ const api: WhipperApi = {
   onAlarm: (listener) => {
     ipcRenderer.on(IPC.alarm, () => listener());
   },
+  onShown: (listener) => {
+    ipcRenderer.on(IPC.shown, (_event, shown: boolean) => listener(shown));
+  },
   onUsage: (listener) => {
     ipcRenderer.on(IPC.usage, (_event, usage: Usage) => listener(usage));
   },

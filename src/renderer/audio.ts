@@ -1,5 +1,6 @@
 /** Every sound is synthesised on the fly; the app ships no audio files. */
 import type { News, OverlaySettings, Sound, Volume, Weapon, Worker } from '../shared/types';
+import { Music } from './music';
 import {
   VOICES,
   phraseSeconds,
@@ -183,6 +184,107 @@ export function scheduleSlap(ctx: BaseAudioContext, out: AudioNode, at: number):
   wobble.stop(at + 0.24);
 }
 
+/** A plastic slipper: hollow, flat and over at once. */
+export function scheduleSmack(ctx: BaseAudioContext, out: AudioNode, at: number): void {
+  const slap = noise(ctx, 0.08);
+  const band = ctx.createBiquadFilter();
+  band.type = 'bandpass';
+  band.Q.value = 1.1;
+  band.frequency.setValueAtTime(1900, at);
+  band.frequency.exponentialRampToValueAtTime(650, at + 0.05);
+  slap
+    .connect(band)
+    .connect(envelope(ctx, at, 0.001, 1.7, 0.06))
+    .connect(out);
+  slap.start(at);
+  slap.stop(at + 0.08);
+  const hollow = ctx.createOscillator();
+  hollow.frequency.setValueAtTime(360, at);
+  hollow.frequency.exponentialRampToValueAtTime(150, at + 0.08);
+  hollow.connect(envelope(ctx, at, 0.002, 0.7, 0.09)).connect(out);
+  hollow.start(at);
+  hollow.stop(at + 0.11);
+}
+
+/** A thin stick through the air, and feathers that settle. */
+export function scheduleSwish(ctx: BaseAudioContext, out: AudioNode, at: number): void {
+  for (const [start, from, to, peak, seconds] of [
+    [0, 6200, 3400, 1.1, 0.05],
+    [0.05, 3200, 1300, 0.3, 0.22],
+  ] as const) {
+    const air = noise(ctx, seconds + 0.02);
+    const band = ctx.createBiquadFilter();
+    band.type = 'bandpass';
+    band.Q.value = 1.6;
+    band.frequency.setValueAtTime(from, at + start);
+    band.frequency.exponentialRampToValueAtTime(to, at + start + seconds);
+    air
+      .connect(band)
+      .connect(envelope(ctx, at + start, 0.002, peak, seconds))
+      .connect(out);
+    air.start(at + start);
+    air.stop(at + start + seconds + 0.02);
+  }
+}
+
+/** Wind from a fan, which swells and dies down. */
+export function scheduleBreeze(ctx: BaseAudioContext, out: AudioNode, at: number): void {
+  const air = noise(ctx, 0.6);
+  const dull = ctx.createBiquadFilter();
+  dull.type = 'lowpass';
+  dull.frequency.setValueAtTime(400, at);
+  dull.frequency.exponentialRampToValueAtTime(1300, at + 0.15);
+  dull.frequency.exponentialRampToValueAtTime(260, at + 0.55);
+  air
+    .connect(dull)
+    .connect(envelope(ctx, at, 0.12, 0.6, 0.4))
+    .connect(out);
+  air.start(at);
+  air.stop(at + 0.6);
+}
+
+/** A short, friendly meow. */
+export function scheduleMeow(ctx: BaseAudioContext, out: AudioNode, at: number): void {
+  const tone = ctx.createOscillator();
+  tone.type = 'sawtooth';
+  tone.frequency.setValueAtTime(620, at);
+  tone.frequency.linearRampToValueAtTime(880, at + 0.1);
+  tone.frequency.linearRampToValueAtTime(560, at + 0.34);
+  // The mouth opens and closes again.
+  const mouth = ctx.createBiquadFilter();
+  mouth.type = 'bandpass';
+  mouth.Q.value = 3;
+  mouth.frequency.setValueAtTime(800, at);
+  mouth.frequency.linearRampToValueAtTime(2100, at + 0.13);
+  mouth.frequency.linearRampToValueAtTime(900, at + 0.34);
+  tone
+    .connect(mouth)
+    .connect(envelope(ctx, at, 0.04, 0.8, 0.3))
+    .connect(out);
+  tone.start(at);
+  tone.stop(at + 0.36);
+}
+
+/** A low rattle that comes and goes with each breath. */
+export function schedulePurr(ctx: BaseAudioContext, out: AudioNode, at: number): void {
+  for (let breath = 0; breath < 3; breath++) {
+    const start = at + breath * 0.62;
+    const tone = ctx.createOscillator();
+    tone.type = 'sawtooth';
+    tone.frequency.value = breath % 2 === 0 ? 27 : 24;
+    const dull = ctx.createBiquadFilter();
+    dull.type = 'lowpass';
+    dull.frequency.value = 420;
+    const level = ctx.createGain();
+    level.gain.setValueAtTime(0.0001, start);
+    level.gain.linearRampToValueAtTime(0.5, start + 0.2);
+    level.gain.linearRampToValueAtTime(0.0001, start + 0.55);
+    tone.connect(dull).connect(level).connect(out);
+    tone.start(start);
+    tone.stop(start + 0.56);
+  }
+}
+
 /** Being tickled: a run of quick little chirps. */
 export function scheduleGiggle(
   ctx: BaseAudioContext,
@@ -281,41 +383,50 @@ const TUNES: Record<Exclude<Sound, 'none'>, Notes> = {
   ],
 };
 
+/** What the settings say about sound. */
+type Audible = Pick<
+  OverlaySettings,
+  'muted' | 'quiet' | 'volume' | 'sounds' | 'voice' | 'typing' | 'music'
+>;
+
 export class Sfx {
-  private settings: OverlaySettings = {
+  private settings: Audible = {
     muted: true,
     quiet: false,
     volume: 'medium',
     sounds: { question: 'doorbell', done: 'chime', error: 'low' },
     voice: false,
     typing: false,
-    weapon: 'whip',
-    reduceMotion: false,
-    silenceAfter: 0,
-    desks: 1,
-    projects: {},
-    language: 'en',
-    character: 'dev',
-    hair: 'messy',
-    hairColor: 'brown',
-    clothes: 'blue',
-    spriteRevision: 0,
+    music: false,
   };
   /** How far left and right the characters sound, 0 (together) to 1 (one per speaker). */
   spread = 0;
   private ctx: AudioContext | null = null;
   private out: ReturnType<typeof connectOutput> | null = null;
   private suspendTimer = 0;
+  private readonly music = new Music();
   private readonly lastPlayed = new Map<string, number>();
 
-  configure(settings: OverlaySettings): void {
+  configure(settings: Audible): void {
     this.settings = settings;
     this.applyVolume();
   }
 
-  swoosh(seconds: number): void {
-    // It travels with the lash, from the dev to the bot.
-    this.play((ctx, out) => scheduleSwoosh(ctx, out, ctx.currentTime, seconds), DEV_SIDE, seconds);
+  /** It travels with the lash, from the dev to the bot or the other way round. */
+  swoosh(seconds: number, back = false): void {
+    const from = back ? BOT_SIDE : DEV_SIDE;
+    this.play((ctx, out) => scheduleSwoosh(ctx, out, ctx.currentTime, seconds), from, seconds);
+  }
+
+  /** A bot hits back, and this time it is the dev who squeaks. */
+  payback(agent: Worker): void {
+    this.play((ctx, out) => {
+      scheduleCrack(ctx, out, ctx.currentTime, 0.4);
+      scheduleYelp(ctx, out, ctx.currentTime + 0.06, VOICES.dev.pitch * 1.6);
+    }, DEV_SIDE);
+    this.play((ctx, out) => {
+      scheduleGiggle(ctx, out, ctx.currentTime + 0.5, VOICES[agent].pitch);
+    }, BOT_SIDE);
   }
 
   /** The weapon lands on the bot, which squeaks or giggles. `power` is 0..1. */
@@ -326,10 +437,13 @@ export class Sfx {
       if (weapon === 'whip') scheduleCrack(ctx, out, now, power);
       else if (weapon === 'keyboard') scheduleClatter(ctx, out, now);
       else if (weapon === 'fish') scheduleSlap(ctx, out, now);
+      else if (weapon === 'slipper') scheduleSmack(ctx, out, now);
+      else if (weapon === 'duster') scheduleSwish(ctx, out, now);
+      else if (weapon === 'fan') scheduleBreeze(ctx, out, now);
     }, BOT_SIDE);
     if (this.tooSoon('yelp', YELP_GAP_MS)) return;
     this.play((ctx, out) => {
-      if (weapon === 'feather') scheduleGiggle(ctx, out, ctx.currentTime, pitch);
+      if (weapon === 'feather' || weapon === 'fan') scheduleGiggle(ctx, out, ctx.currentTime, pitch);
       else scheduleYelp(ctx, out, ctx.currentTime + 0.06, pitch);
     }, BOT_SIDE);
   }
@@ -388,6 +502,37 @@ export class Sfx {
     });
   }
 
+  /** The first line of the song everybody knows. */
+  birthday(): void {
+    this.play((ctx, out) => {
+      for (const [at, frequency] of [
+        [0, 392],
+        [0.18, 392],
+        [0.36, 440],
+        [0.72, 392],
+        [1.08, 523],
+        [1.44, 494],
+      ] as const) {
+        scheduleTap(ctx, out, ctx.currentTime + 0.1 + at, frequency, 0.2);
+      }
+    });
+  }
+
+  purr(): void {
+    this.play((ctx, out) => {
+      scheduleMeow(ctx, out, ctx.currentTime);
+      schedulePurr(ctx, out, ctx.currentTime + 0.4);
+    }, BOT_SIDE);
+  }
+
+  /** Music starts and stops with the work. Call as often as you like. */
+  accompany(busy: boolean): void {
+    const wanted = busy && this.settings.music && !this.silent;
+    if (wanted === this.music.playing) return;
+    if (wanted) this.play((ctx, out) => this.music.start(ctx, out));
+    else this.rest(this.music.stop() * 1000);
+  }
+
   key(): void {
     if (!this.settings.typing) return;
     this.play((ctx, out) => scheduleKey(ctx, out, ctx.currentTime), BOT_SIDE);
@@ -421,6 +566,14 @@ export class Sfx {
     if (this.out) this.out.volume.gain.value = muted || quiet ? 0 : LOUDNESS[volume];
   }
 
+  /** An audio device held open costs power, so let go of it between sounds. */
+  private rest(after = 0): void {
+    window.clearTimeout(this.suspendTimer);
+    this.suspendTimer = window.setTimeout(() => {
+      if (!this.music.playing) void this.ctx?.suspend();
+    }, IDLE_SUSPEND_MS + after);
+  }
+
   /** `side` is -1 (left) to 1 (right). With `crossing`, it moves to the other side in that time. */
   private play(
     schedule: (ctx: AudioContext, out: AudioNode) => void,
@@ -435,9 +588,7 @@ export class Sfx {
       this.applyVolume();
     }
     const { input } = this.out;
-    // An audio device held open costs power, so let go of it between sounds.
-    window.clearTimeout(this.suspendTimer);
-    this.suspendTimer = window.setTimeout(() => void ctx.suspend(), IDLE_SUSPEND_MS);
+    this.rest();
     const start = (): void => {
       if (side === 0 || this.spread === 0) return schedule(ctx, input);
       const panner = ctx.createStereoPanner();

@@ -90,10 +90,21 @@ export type News = (typeof NEWS)[number];
 export const SOUNDS = ['doorbell', 'chime', 'low', 'harp', 'knock', 'bird', 'none'] as const;
 export type Sound = (typeof SOUNDS)[number];
 
-export const WEAPONS = ['whip', 'feather', 'keyboard', 'fish'] as const;
+export const WEAPONS = [
+  'whip',
+  'feather',
+  'keyboard',
+  'fish',
+  'slipper',
+  'duster',
+  'fan',
+] as const;
 export type Weapon = (typeof WEAPONS)[number];
 
-/** Everything the renderer needs to know about the user's choices. */
+/** What stands behind the characters. */
+export const BACKDROPS = ['none', 'cafe', 'servers', 'beach'] as const;
+export type Backdrop = (typeof BACKDROPS)[number];
+
 /** Who holds the whip. */
 export const CHARACTERS = ['dev', 'cat'] as const;
 export const HAIRS = ['messy', 'short', 'long', 'bun'] as const;
@@ -132,6 +143,7 @@ export interface PackFile {
   data: Uint8Array;
 }
 
+/** Everything the renderer needs to know about the user's choices. */
 export interface OverlaySettings extends DevStyle {
   /** Silences everything below as well. */
   muted: boolean;
@@ -143,7 +155,16 @@ export interface OverlaySettings extends DevStyle {
   voice: boolean;
   /** A tick for every key the bot hits. */
   typing: boolean;
+  /** Music for as long as somebody works. */
+  music: boolean;
   weapon: Weapon;
+  backdrop: Backdrop;
+  /** A cat lives next to the desks. */
+  officeCat: boolean;
+  /** A bot whips back when its question stays open for too long. */
+  revenge: boolean;
+  /** `MM-DD`, or empty. */
+  birthday: string;
   /** No flashes and no shaking, also when the system does not ask for it. */
   reduceMotion: boolean;
   /** Minutes without news before a busy session counts as silent, or 0 for never. */
@@ -311,6 +332,8 @@ export interface WhipperApi {
   onDeadline(listener: (endsAt: number | null) => void): void;
   /** The countdown is over. */
   onAlarm(listener: () => void): void;
+  /** The overlay is hidden or shown again. */
+  onShown(listener: (shown: boolean) => void): void;
   onUsage(listener: (usage: Usage) => void): void;
   /** The PNGs with characters, again after `spriteRevision` has changed. */
   sprites(): Promise<SpriteSources>;
@@ -430,6 +453,7 @@ export const IPC = {
   sprites: 'whipper:sprites',
   deadline: 'whipper:deadline',
   alarm: 'whipper:alarm',
+  shown: 'whipper:shown',
   usage: 'whipper:usage',
   captureReplay: 'whipper:capture-replay',
   saveReplay: 'whipper:save-replay',

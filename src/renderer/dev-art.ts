@@ -211,6 +211,10 @@ function drawDevFrame(look: DevLook, rect: Rect, name: DevAnimation, frame: numb
     head(6, 4, 5, 5, DEV.white);
   }
 
+  if (look.outfit === 'halloween') drawWitchHat(head);
+  else if (look.outfit === 'midautumn') drawRabbitEars(head, 18);
+  else if (look.outfit === 'birthday') drawPartyHat(head, 27, 10);
+
   if (cat) drawCatFace(head, fur, name, frame);
   else drawFace(head, hair.base, skinShade, name, frame);
 
@@ -225,6 +229,39 @@ function drawDevFrame(look: DevLook, rect: Rect, name: DevAnimation, frame: numb
   }
 }
 
+function drawWitchHat(head: Rect): void {
+  const [felt, light, dark] = ['#4b3a78', '#6b54a6', '#33265a'];
+  head(5, 8, 43, 3, felt);
+  head(5, 10, 43, 1, dark);
+  head(12, 5, 30, 3, '#ff8a3d');
+  head(25, 5, 5, 3, '#ffd166');
+  head(15, 3, 25, 2, felt);
+  head(19, 1, 19, 2, felt);
+  head(26, 0, 15, 1, felt);
+  head(19, 1, 2, 4, light);
+  head(36, 1, 3, 4, dark);
+}
+
+/** Ears of the rabbit that lives on the moon. */
+export function drawRabbitEars(rect: Rect, x: number): void {
+  for (const left of [x, x + 13]) {
+    rect(left, 1, 6, 10, DEV.white);
+    rect(left + 1, 0, 4, 1, DEV.white);
+    rect(left + 2, 2, 2, 8, '#ffb3c4');
+    rect(left + 5, 2, 1, 9, '#d9d2dc');
+  }
+}
+
+/** A paper cone with stripes, from the tip at `middle` down to `bottom`. */
+export function drawPartyHat(rect: Rect, middle: number, bottom: number): void {
+  const colors = ['#4da3ff', '#ffd166', '#ff5a8a'] as const;
+  for (let row = 0; row < bottom - 1; row++) {
+    const half = 1 + Math.round(row * 0.8);
+    rect(middle - half, row + 2, half * 2, 1, colors[Math.floor(row / 2) % 3] ?? '#4da3ff');
+  }
+  rect(middle - 2, 0, 4, 3, DEV.white);
+}
+
 type Paint = (typeof HAIR)[DevStyle['hairColor']];
 
 /** Everything above and beside the headband. */
@@ -232,7 +269,7 @@ function drawHair(head: Rect, { hair, outfit }: DevLook, { base, light }: Paint)
   head(14, 5, 25, 1, base);
   head(12, 6, 29, 2, base);
   head(10, 8, 33, 3, base);
-  const covered = outfit === 'santa'; // tucked under the hat
+  const covered = outfit === 'santa' || outfit === 'halloween'; // tucked under the hat
   if (hair === 'long') {
     head(6, 18, 5, 15, base);
     head(42, 18, 5, 15, base);

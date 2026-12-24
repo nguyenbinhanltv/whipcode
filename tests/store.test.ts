@@ -32,6 +32,13 @@ test('malformed sound settings fall back one by one', () => {
   assert.equal(store.get('typing'), true);
 });
 
+test('a birthday is a day of the year, or nothing', () => {
+  const stored = (birthday: unknown): string => open('birthday.json', { birthday }).get('birthday');
+  assert.equal(stored('02-29'), '02-29');
+  assert.equal(stored('12-31'), '12-31');
+  for (const bad of ['02-30', '13-01', '00-10', '1990-05-01', 7, null]) assert.equal(stored(bad), '');
+});
+
 test('changes are written to disk together', () => {
   const store = open('write.json', {});
   store.update({ volume: 'low', voice: false });

@@ -13,16 +13,18 @@ import { PROJECT_COLORS, ruleFor, type ProjectRules } from '../shared/projects';
 import { say, type Language, type Text } from '../shared/strings';
 import { AgentBoard, type AgentStatus, type BaseState } from './agents';
 import type { Sfx } from './audio';
+import { OfficeCat, type Office } from './cat';
 import { Chatter } from './chatter';
 import { Desk, describe, type Room, type Sheets } from './desk';
 import { bandAt } from './dev-art';
 import { drawOutlinedText, drawSmallText, drawText, smallTextWidth, textWidth } from './font';
 import { Gauges } from './gauges';
 import { Particles } from './particles';
+import { Play } from './play';
 import { RACK, drawRack } from './props';
 import type { Outfit } from './seasons';
 import { BOT_COLORS } from './bot-art';
-import { BOT_X, DEV_POS, INK, drawShadow, type Ctx } from './stage';
+import { BOT_X, DEV_POS, GROUND, INK, STRIKE, drawShadow, type Ctx } from './stage';
 import { clockTime } from './time';
 import { Whip, drawFlashArc } from './whip';
 
@@ -42,10 +44,19 @@ const NEWS_FOR = 12;
 /** Seconds. A turn as short as this gets a small celebration. */
 const BRIEF = 15;
 
+/** Seconds the dev hops after a hit. */
+const HURT = 0.6;
+/** Between two turns the music goes on for this many seconds. */
+const ENCORE = 8;
+/** What flies off the duster. */
+const PLUMES = ['#b5452c', '#eda04a', '#7a2620'];
+
 /** How far each desk stands from the right-most one. The rack fits between the first two. */
 const DESK_OFFSETS = [0, -140, -256] as const;
 /** The least room the whip needs between the dev and the nearest desk. */
 const AISLE = 60;
+/** How far the dev and the whip on the floor reach from the left edge. */
+const DEV_ROOM = 96;
 
 const MODE_TEXTS: Record<Mode, Text> = {
   plan: 'plan mode',
@@ -79,6 +90,10 @@ export class Scene implements Room {
   private readonly chatter: Chatter;
   private readonly desks: readonly [Desk, ...Desk[]];
   private readonly whipping: Whip<Desk>;
+  /** The other way round: a bot that has waited for too long whips the dev. */
+  private readonly comeback: Whip<Desk>;
+  private readonly cat = new OfficeCat();
+  private readonly play: Play;
 
   /** Art pixels between the dev and the right-most desk beyond the minimum width. */
   private gap = 0;
@@ -86,6 +101,9 @@ export class Scene implements Room {
   private hitstop = 0;
   private shake = 0;
   private arc = 0;
+  private hurt = 0;
+  /** Seconds since somebody last worked. */
+  private sinceWork = Number.POSITIVE_INFINITY;
 
   private combo = 0;
   sinceWhip = Number.POSITIVE_INFINITY;
@@ -105,6 +123,8 @@ export class Scene implements Room {
   calm = false;
   language: Language = 'en';
   silenceAfter = 5;
+  officeCat = true;
+  revenge = true;
   projects: ProjectRules = {};
 
   constructor(
@@ -121,12 +141,21 @@ export class Scene implements Room {
       (seconds) => sfx.swoosh(seconds),
       (desk) => this.strike(desk),
     );
+    this.comeback = new Whip<Desk>(
+      this.desks[0],
+      (seconds) => sfx.swoosh(seconds, true),
+      (desk) => this.strikeBack(desk),
+    );
+    this.play = new Play(
+      (x, y) => this.particles.dust(x, y, 4),
+      () => sfx.key(),
+    );
     this.seatEveryone();
   }
 
   resize(width: number): void {
     this.gap = Math.max(0, width - MIN_SCENE_WIDTH);
-    this.whipping.gap = this.gap;
+    this.whipping.gap = this.comeback.gap = this.gap;
     this.sfx.spread = this.whipping.distance;
     this.arrange();
   }
@@ -183,9 +212,11 @@ export class Scene implements Room {
   }
 
   get frameRate(): number {
-    if (this.whipping.moving || this.shake > 0 || this.hitstop > 0) return 60;
-    const lively = this.banner.left > 0 || this.mugLeft > 0 || this.particles.count > 0;
-    return Math.max(lively ? 30 : 12, ...this.desks.map((desk) => desk.frameRate));
+    if (this.whipping.moving || this.comeback.moving) return 60;
+    if (this.shake > 0 || this.hitstop > 0 || this.hurt > 0) return 60;
+    const { banner, mugLeft, particles, play } = this;
+    const lively = banner.left > 0 || mugLeft > 0 || particles.count > 0 || play.active;
+    return Math.max(lively ? 30 : 12, this.officeCat ? this.cat.frameRate : 0, ...this.desks.map((desk) => desk.frameRate));
   }
 
   // -- Room -----------------------------------------------------------------
@@ -254,6 +285,24 @@ export class Scene implements Room {
   celebrate(title: Text): void {
     this.showBanner('ACHIEVEMENT!', say(this.language, title), BANNER_FOR);
     this.sfx.unlock();
+  }
+
+  /** Today is your birthday. */
+  congratulate(): void {
+    this.showBanner('HAPPY BIRTHDAY!', say(this.language, 'Have a great day!'), NEWS_FOR);
+    this.particles.confetti(BOT_X, 46, 45);
+    this.particles.confetti(DEV_POS.x + 27 - this.gap, 40, 45);
+    this.sfx.birthday();
+  }
+
+  /** Returns whether there is a cat at this point. It likes that. */
+  stroke(x: number, y: number): boolean {
+    const { head } = this.cat;
+    if (!this.officeCat || !head || !this.cat.covers(x - this.gap, y)) return false;
+    this.cat.stroke();
+    this.particles.hearts(head.x, head.y, 4);
+    this.sfx.purr();
+    return true;
   }
 
   /** The countdown is over. */
@@ -350,21 +399,70 @@ export class Scene implements Room {
     }
     this.shake = Math.max(0, this.shake - dt);
     this.arc = Math.max(0, this.arc - dt);
+    this.hurt = Math.max(0, this.hurt - dt);
     this.board.update();
     this.seatEveryone();
     this.chatter.update();
     this.whipping.update(dt);
-    for (const desk of this.desks) desk.update(dt);
+    this.avenge();
+    this.comeback.update(dt);
+    for (const desk of this.desks) {
+      desk.arm = this.comeback.moving && desk === this.comeback.target ? this.reaching : null;
+      desk.update(dt);
+    }
+    this.play.update(dt, this.desks);
+    if (this.officeCat) this.cat.update(dt, this.office);
+    const busy = this.desks.some(({ status }) => status?.state === 'working');
+    this.sinceWork = busy ? 0 : this.sinceWork + dt;
+    this.sfx.accompany(this.sinceWork < ENCORE);
     this.particles.update(dt);
   }
 
+  private get reaching(): Desk['arm'] {
+    const { devAnimation } = this.comeback;
+    return devAnimation === 'windup' ? 'up' : devAnimation === 'crack' ? 'out' : 'down';
+  }
+
+  private get office(): Office {
+    const desksFrom = MIN_SCENE_WIDTH - this.deskWidth;
+    return {
+      desksFrom,
+      free: this.gap + desksFrom - DEV_ROOM,
+      keyboardFree: this.desks[0].napping && !this.mugs,
+    };
+  }
+
+  /** The most patient bot has had enough, and picks up the whip. */
+  private avenge(): void {
+    if (!this.revenge || this.comeback.moving || this.whipping.moving) return;
+    const desk = this.desks.find((one) => one.fedUp);
+    if (!desk) return;
+    desk.avenge();
+    this.comeback.crack(desk, false);
+  }
+
+  private strikeBack(desk: Desk): void {
+    this.hitstop = HITSTOP;
+    this.shake = this.calm ? 0 : SHAKE;
+    this.hurt = HURT;
+    const x = DEV_POS.x + 27 - this.gap;
+    this.particles.sweat(x, 50, 8);
+    this.particles.dust(x, GROUND - 2, 12);
+    this.cat.startle();
+    this.sfx.payback(desk.agent);
+  }
+
   private strike(desk: Desk): void {
-    // A feather only tickles.
-    const gentle = this.weapon === 'feather';
+    // A feather only tickles, and wind only cools.
+    const gentle = this.weapon === 'feather' || this.weapon === 'fan';
     this.hitstop = gentle ? 0 : HITSTOP;
     this.shake = gentle || this.calm ? 0 : SHAKE;
     this.arc = this.weapon === 'whip' && !this.calm ? FLASH_ARC : 0;
     desk.hit();
+    if (!gentle) this.cat.startle();
+    if (this.weapon === 'duster') {
+      this.particles.confetti(desk.offset + STRIKE.x, STRIKE.y - 8, 12, PLUMES);
+    }
     this.events.hit(this.combo);
     this.particles.clearSnores();
     this.sfx.hit(this.weapon, Math.min(1, this.combo / OVERCLOCK_AT), desk.agent);
@@ -396,7 +494,7 @@ export class Scene implements Room {
     };
     drawShadow(ctx, DEV_POS.x + 11, 32);
     if (whipping.behindDev) swing();
-    this.sheets.dev.draw(ctx, whipping.devAnimation, this.time, DEV_POS.x, DEV_POS.y);
+    this.drawDev(ctx);
     if (this.deadline !== null) this.drawCountdown(ctx, this.deadline);
     // The lash passes behind the desks on its way, and wraps around the one it is meant for.
     const target = this.desks.indexOf(whipping.target);
@@ -405,12 +503,16 @@ export class Scene implements Room {
         drawShadow(ctx, RACK.x - 1, RACK.width + 2);
         drawRack(ctx, this.board.active, this.time, this.calm);
       }
+      if (this.comeback.behindDev) this.drawComeback(ctx);
       this.desks.slice(0, target + 1).forEach((desk) => desk.draw(ctx));
     });
     if (!whipping.behindDev) swing();
     onBotSide(() => {
       this.desks.slice(target + 1).forEach((desk) => desk.draw(ctx));
       this.desks.forEach((desk) => desk.drawMug(ctx));
+      this.play.draw(ctx, this.time);
+      if (this.officeCat) this.cat.draw(ctx);
+      if (this.comeback.moving && !this.comeback.behindDev) this.drawComeback(ctx);
       if (this.arc > 0) {
         ctx.translate(whipping.target.offset, 0);
         drawFlashArc(ctx, this.arc / FLASH_ARC);
@@ -423,6 +525,26 @@ export class Scene implements Room {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     this.drawCombo(ctx);
     this.drawBanner(ctx);
+  }
+
+  private drawDev(ctx: Ctx): void {
+    const hop = Math.round(Math.sin((this.hurt / HURT) * Math.PI) * 9);
+    const flash = this.frozen && this.hurt === HURT && !this.calm ? '#ffffff' : undefined;
+    const { x, y } = DEV_POS;
+    this.sheets.dev.draw(ctx, this.whipping.devAnimation, this.time, x, y - hop, flash);
+    if (this.hurt === 0) return;
+    const text = say(this.language, 'Ouch!');
+    const left = Math.max(2, x + 27 - Math.floor(textWidth(text) / 2));
+    drawOutlinedText(ctx, text, left, y - 13 - hop, '#ffd166', INK);
+  }
+
+  /** The lash of a bot is the one of the dev, seen in a mirror. */
+  private drawComeback(ctx: Ctx): void {
+    ctx.save();
+    ctx.translate(MIN_SCENE_WIDTH + this.comeback.target.offset, 0);
+    ctx.scale(-1, 1);
+    this.comeback.draw(ctx, 'whip', this.time);
+    ctx.restore();
   }
 
   /** On the headband, or over the head of a dev that was not drawn by us. */

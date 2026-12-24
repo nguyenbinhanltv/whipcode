@@ -38,6 +38,7 @@ const VIETNAMESE = {
   'Watching {0} jobs': 'Canh {0} việc nền',
   'Asleep till {0}': 'Ngủ đến {0}',
   'Good morning!': 'Chào buổi sáng!',
+  'Ouch!': 'Ái da!',
 
   // Times.
   '{0}s': '{0} giây',
@@ -82,6 +83,9 @@ const VIETNAMESE = {
   'Feather': 'Lông vũ',
   'Keyboard': 'Bàn phím',
   'Fish': 'Con cá',
+  'Honeycomb Slipper': 'Dép tổ ong',
+  'Feather Duster': 'Chổi lông gà',
+  'Palm Leaf Fan': 'Quạt mo',
   'Mute Sound': 'Tắt tiếng',
   'Unmute Sound': 'Bật tiếng',
   'Sound': 'Âm thanh',
@@ -91,6 +95,7 @@ const VIETNAMESE = {
   'High Volume': 'Âm lượng to',
   'Beep Voices': 'Giọng nói bíp bíp',
   'Typing Sound': 'Tiếng gõ phím',
+  'Music While Agents Work': 'Nhạc nền khi agent làm việc',
   'Quiet for an Hour': 'Im lặng 1 giờ',
   'Quiet till {0} (End Now)': 'Im lặng đến {0} (bật lại ngay)',
   'No Quiet Hours': 'Không có giờ yên lặng',
@@ -102,6 +107,12 @@ const VIETNAMESE = {
   '{0}% Opaque': 'Độ đậm {0}%',
   'One Desk for Everyone': 'Một bàn dùng chung',
   'Up to {0} Desks': 'Tối đa {0} bàn',
+  'Background': 'Phông nền',
+  'No Background': 'Không có phông nền',
+  'Coffee Shop': 'Quán cà phê',
+  'Server Room': 'Phòng máy chủ',
+  'Beach': 'Bãi biển',
+  'Office Cat': 'Mèo văn phòng',
   'Always on Top': 'Luôn nằm trên cùng',
   'Reduce Flashes and Shaking': 'Giảm chớp và rung',
   'Hide over Full-Screen Apps': 'Ẩn khi có app toàn màn hình',
@@ -251,6 +262,7 @@ const VIETNAMESE = {
   'Could not check for updates.': 'Không kiểm tra được bản mới.',
 
   'Time is up!': 'Hết giờ!',
+  'Have a great day!': 'Chúc một ngày thật vui!',
   '{0} minutes are over.': 'Đã hết {0} phút.',
   'Nothing to save yet.': 'Chưa có gì để lưu.',
   'Show the overlay first and wait a moment.': 'Hãy hiện overlay rồi đợi một chút.',
@@ -314,6 +326,13 @@ const VIETNAMESE = {
   'Muted': 'Tắt tiếng',
   'Hidden': 'Ẩn hẳn',
   'Remind me of open questions': 'Nhắc khi có câu hỏi chưa trả lời',
+  'A bot whips back after 10 minutes without an answer': 'Bot quất ngược khi chờ trả lời quá 10 phút',
+  'Click the cat to stroke it.': 'Bấm vào mèo để vuốt ve.',
+  'Birthday': 'Sinh nhật',
+  'Party hats and a cake on that day. It stays on this computer.': 'Hôm đó có mũ tiệc và bánh kem. Chỉ lưu trên máy này.',
+  'Birthday: day': 'Sinh nhật: ngày',
+  'Birthday: month': 'Sinh nhật: tháng',
+  'No birthday': 'Không đặt',
   'Remind me after a silence of': 'Nhắc khi im lặng quá',
   'minutes (0 for never)': 'phút (0 là không nhắc)',
   'Keep a journal of time per project': 'Ghi lại thời gian cho từng dự án',
@@ -393,13 +412,13 @@ export function sayLabel(language: Language, label: string): string {
   return denied === undefined ? label : say(language, 'Denied: {0}', denied);
 }
 
-/** `42s`, `4m`, `1h 5m`. */
 /** `1m 20s`, for times where half a minute makes a difference. */
 export function exactTime(language: Language, seconds: number): string {
   if (seconds < 60 || seconds >= 600) return roughTime(language, seconds);
   return say(language, '{0}m {1}s', Math.floor(seconds / 60), Math.floor(seconds % 60));
 }
 
+/** `42s`, `4m`, `1h 5m`. */
 export function roughTime(language: Language, seconds: number): string {
   if (seconds < 60) return say(language, '{0}s', Math.floor(seconds));
   const minutes = Math.floor(seconds / 60);

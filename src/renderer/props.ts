@@ -7,8 +7,7 @@ import { INK, box, type Ctx } from './stage';
 /** Small things around the characters. Like them, all of it is drawn in code. */
 
 
-
-type Bitmap = readonly string[];
+export type Bitmap = readonly string[];
 type Palette = Record<string, string>;
 
 /** A bitmap turned by quarter turns, so its pixels stay square. */
@@ -23,8 +22,10 @@ function turned(rows: Bitmap, quarters: number): Bitmap {
   return result;
 }
 
+export const mirrored = (rows: Bitmap): Bitmap => rows.map((row) => [...row].reverse().join(''));
+
 /** Plots a bitmap centred on a point, with a dark edge that shows on any wallpaper. */
-function plot(ctx: Ctx, rows: Bitmap, palette: Palette, cx: number, cy: number): void {
+export function plot(ctx: Ctx, rows: Bitmap, palette: Palette, cx: number, cy: number): void {
   const left = Math.round(cx - (rows[0]?.length ?? 0) / 2);
   const top = Math.round(cy - rows.length / 2);
   for (const edge of [true, false]) {
@@ -83,12 +84,86 @@ const WEAPON_ART: Record<Thrown, { rows: Bitmap; palette: Palette }> = {
     ],
     palette: { b: '#5b8fb9', s: '#d5e6f0', e: '#2b2130', w: '#ffffff' },
   },
+  // Dep to ong, the plastic slipper with a sole like a honeycomb. Every Vietnamese child knows it.
+  slipper: {
+    rows: [
+      '...ssssssssssss...',
+      '.ssshshbbbhshshss.',
+      'sshshshbdbshshshss',
+      'shshshbbbbhshshshs',
+      'sshshsbdbdshshshss',
+      'shshshbbbbhshshshs',
+      'sshshshbdbshshshss',
+      '.ssshshbbbhshshss.',
+      '...ssssssssssss...',
+    ],
+    palette: { s: '#f6e7bd', h: '#c99a45', b: '#e3a93c', d: '#9c6a1f' },
+  },
+  // Choi long ga, a duster of rooster feathers on a rattan stick.
+  duster: {
+    rows: [
+      '..........r..k..o......',
+      '........rrokrrokrrk....',
+      '.......orrokrrokrrokr..',
+      'nnmnnmnkrrokrrokrrokrrk',
+      'nmnnmnnkrrokrrokrrokrrk',
+      '.......orrokrrokrrokr..',
+      '........rrokrrokrrk....',
+      '..........o..r..k......',
+    ],
+    palette: { n: '#d9a35f', m: '#a8703a', r: '#b5452c', o: '#eda04a', k: '#7a2620' },
+  },
+  // Quat mo, a fan cut from the leaf of a betel palm.
+  fan: {
+    rows: [
+      '...........aaaaa..',
+      '........aaaaaaaaa.',
+      '......aaaadddddaaa',
+      '.....aaddaaaaaaaaa',
+      'nnnnnddaaaddddddda',
+      'nnnnnddaaaddddddda',
+      '.....aaddaaaaaaaaa',
+      '......aaaadddddaaa',
+      '........aaaaaaaaa.',
+      '...........aaaaa..',
+    ],
+    palette: { a: '#e2c391', d: '#bd945c', n: '#8a6238' },
+  },
 };
 
 /** `turns` counts quarter turns; a weapon at rest has none. */
 export function drawWeapon(ctx: Ctx, weapon: Thrown, x: number, y: number, turns = 0): void {
   const { rows, palette } = WEAPON_ART[weapon];
   plot(ctx, turned(rows, turns), palette, x, y);
+}
+
+/** Wind, which people see as curved lines. `strength` is 0 to 1. */
+export function drawGust(ctx: Ctx, x: number, y: number, strength: number): void {
+  const lines = [
+    [-6, -14, 20],
+    [4, -7, 26],
+    [-2, 0, 32],
+    [6, 7, 22],
+    [-4, 14, 26],
+  ] as const;
+  for (const edge of [true, false]) {
+    for (const [dx, dy, length] of lines) {
+      const long = Math.round(length * strength);
+      if (long < 3) continue;
+      const right = Math.round(x + dx);
+      const top = y + dy;
+      // Each line ends in a little curl.
+      for (const [left, row, wide] of [
+        [right - long, top, long],
+        [right, top - 1, 1],
+        [right - 1, top - 3, 2],
+        [right - 2, top - 2, 1],
+      ] as const) {
+        if (edge) box(ctx, left - 1, row - 1, wide + 2, 3, INK);
+        else box(ctx, left, row, wide, 1, '#e6f6ff');
+      }
+    }
+  }
 }
 
 // -- What the bot holds --------------------------------------------------------
@@ -328,6 +403,98 @@ export function drawLamp(ctx: Ctx): void {
   box(ctx, 141, 55, 12, 7, INK);
   box(ctx, 142, 56, 10, 4, '#e02b3c');
   box(ctx, 142, 60, 10, 1, '#ffe9a8');
+}
+
+/** A soft round light, for lanterns and candles in the dark. */
+function glow(ctx: Ctx, x: number, y: number, radius: number, color: string): void {
+  for (const [size, alpha] of [
+    [1, '14'],
+    [0.7, '1c'],
+    [0.4, '26'],
+  ] as const) {
+    const r = Math.round(radius * size);
+    for (let dy = -r; dy <= r; dy++) {
+      const half = Math.round(Math.sqrt(r * r - dy * dy));
+      box(ctx, x - half, y + dy, half * 2, 1, `${color}${alpha}`);
+    }
+  }
+}
+
+/** A pumpkin with a candle in it. */
+export function drawPumpkin(ctx: Ctx, time: number, dark: boolean): void {
+  if (dark) glow(ctx, 150, 73, 17, '#ffb347');
+  const lit = Math.floor(time * 5) % 4 !== 0;
+  plot(
+    ctx,
+    [
+      '.....gg......',
+      '.....g.......',
+      '..ooodoodoo..',
+      '.odoodoodoodo',
+      'oodoodoodoodo',
+      'oyyodoodoyydo',
+      'oyyydoodyyyoo',
+      'oodoodyodoodo',
+      'oyoyoyoyoyodo',
+      '.oyyyyyyyydo.',
+      '..ooyoyoyoo..',
+    ],
+    { g: '#5a9f4a', o: '#f08a2c', d: '#c9641a', y: lit ? '#ffe98a' : '#ffd05a' },
+    150,
+    73,
+  );
+}
+
+/** Den ong sao, the star lantern children carry at the Mid-Autumn Festival. */
+export function drawStarLantern(ctx: Ctx, time: number, dark: boolean): void {
+  const sway = Math.round(Math.sin(time * 1.6));
+  if (dark) glow(ctx, 149 + sway, 59, 18, '#ff8a5a');
+  box(ctx, 148, 66, 3, 14, INK);
+  box(ctx, 149, 66, 1, 13, '#c98d5e');
+  plot(
+    ctx,
+    [
+      '.......y.......',
+      '......yry......',
+      '......yry......',
+      '.....yrrry.....',
+      'yyyyyyrrryyyyyy',
+      '.yrrrryyyrrrry.',
+      '..yrrywwwyrry..',
+      '...yryywyyry...',
+      '...yrrywyrry...',
+      '..yrrryyyrrry..',
+      '..yrryy.yyrry..',
+      '.yryy.....yyry.',
+      '.yy.........yy.',
+    ],
+    { y: '#ffd166', r: '#e8343f', w: '#fff3b0' },
+    149 + sway,
+    59,
+  );
+}
+
+/** A slice of a party. */
+export function drawCake(ctx: Ctx, time: number, dark: boolean): void {
+  if (dark) glow(ctx, 149, 62, 14, '#ffd98a');
+  plot(
+    ctx,
+    [
+      '.......f.......',
+      '.......c.......',
+      '.......c.......',
+      '..wwwwwcwwwww..',
+      '.wwwwwwwwwwwww.',
+      '.wpwwpwwpwwpww.',
+      '.ppppppppppppp.',
+      '.bbbbbbbbbbbbb.',
+      '.pppppppppppppp',
+      '.bbbbbbbbbbbbb.',
+    ],
+    { f: Math.floor(time * 6) % 2 === 0 ? '#ffd166' : '#ff9a3d', c: '#7ca2ff', w: '#fff8f0', p: '#ff8fb0', b: '#c98d5e' },
+    149,
+    74,
+  );
 }
 
 /** A little yellow blossom for Tet, in a pot where the lamp would stand. */

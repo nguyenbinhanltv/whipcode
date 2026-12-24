@@ -71,6 +71,9 @@ Run `pnpm dist` on the system you are building for.
 - **Whip:** press `Cmd+Shift+W` (macOS) or `Ctrl+Shift+W` (Windows) anywhere, or click a character.
   The shortcut is global, so other apps do not receive it while claude-whipper is running.
 - **Combo:** keep whipping. The counter resets after 4 seconds; 5 in a row is `OVERCLOCKED!`.
+- **Weapons:** the whip, a feather, a keyboard, a fish, a honeycomb slipper, a feather duster and a palm-leaf fan.
+- **It hits back:** let a question wait for 10 minutes and the bot cracks a whip at you, once every 10 minutes at most.
+  You can turn that off in the settings.
 - **Coffee:** whip too much in a short time and the bot goes on strike. Right-click it, or use the cup in
   the toolbar, to make up. Otherwise it calms down after two minutes. A strike is only for show: your
   agents keep working.
@@ -113,7 +116,17 @@ Run `pnpm dist` on the system you are building for.
   the rest of your screen. Project names are readable in it, so look at it before you share it.
 - **Context and limits:** see how full a Claude Code session is and how much of your limits is used. You have to
   [turn it on](#context-and-limits).
-- **The calendar:** a desk lamp at night, hats around Christmas, and áo dài for Tết.
+- **The office cat:** it wanders around next to the desks, and sleeps on the keyboard of a bot that has nothing to do. Click it to
+  stroke it.
+- **Games:** neighbours with work to do throw paper planes at each other. When both are only watching background commands, they
+  play table tennis.
+- **Backgrounds:** a coffee shop, a server room or a beach behind the characters. Clicks still go through to whatever is
+  underneath.
+- **Music:** quiet chip music while an agent is working. It is off by default, made up as it plays, and silent with all the other
+  sounds.
+- **The calendar:** a desk lamp at night, hats around Christmas, áo dài for Tết, lanterns and rabbit ears for the Mid-Autumn
+  Festival, and pumpkins for Halloween. Tell the settings window your birthday and there is cake. That date stays on
+  your computer.
 
 Choose **Settings...** in the menu bar (macOS) or system tray (Windows) to change everything in one window: record
 shortcuts, choose a sound for each kind of news, try the weapons, connect agents, and dress the dev. There are four hairstyles, five hair colours and
@@ -125,9 +138,9 @@ The menu itself has the most used settings:
 
 | Menu            | What is in it                                                                      |
 | --------------- | ---------------------------------------------------------------------------------- |
-| Weapon          | Whip, feather, keyboard or fish                                                    |
-| Sound           | Volume, beep voices, typing sound (off by default) and quiet hours                 |
-| Look            | Size, opacity, number of desks, always on top, fewer flashes, full-screen apps, screen recording, position |
+| Weapon          | See above                                                                          |
+| Sound           | Volume, beep voices, typing sound and music (both off by default), quiet hours     |
+| Look            | Size, opacity, number of desks, background, office cat, always on top, fewer flashes, full-screen apps, screen recording, position |
 | Deadline        | A countdown of 10, 25, 45 or 60 minutes. The settings window takes up to 240       |
 | Save the Last Seconds as GIF... | See above                                                          |
 | Reminders       | Open questions, and how long a silence may last                                    |
@@ -320,7 +333,9 @@ you save changes to the file, because it writes the file too, then start it agai
 | `language`        | `en`, `vi`, or `null` to follow the system                                            |
 | `opacity`         | 20 to 100                                                                             |
 | `size`            | `small`, `medium` or `large`                                                          |
-| `weapon`          | `whip`, `feather`, `keyboard` or `fish`                                               |
+| `weapon`          | `whip`, `feather`, `keyboard`, `fish`, `slipper`, `duster` or `fan`                   |
+| `backdrop`        | `none`, `cafe`, `servers` or `beach`                                                  |
+| `birthday`        | Month and day, such as `"03-14"`, or `""`                                             |
 | `character`       | `dev` or `cat`                                                                        |
 | `hair`            | `messy`, `short`, `long` or `bun`                                                     |
 | `hairColor`       | `brown`, `black`, `blond`, `red` or `grey`, also for the fur of the cat               |
@@ -332,7 +347,7 @@ you save changes to the file, because it writes the file too, then start it agai
 | `projects`        | By name, such as `{ "shop": { "color": "teal", "mark": "pinned" } }`. Colours: `red`, `yellow`, `green`, `teal`, `blue`, `purple`, `pink`. Marks: `pinned`, `muted`, `hidden` |
 | `silenceAfter`    | Minutes without news before the bot takes out its stopwatch, up to 120, or 0 for never |
 | `desks`           | How many sessions may have a desk at once, 1 to 3                                     |
-| `muted`, `voice`, `typing`, `alwaysOnTop`, `hideFromCapture`, `hideOverFullScreen`, `reduceMotion`, `remindQuestions`, `welcomeBack`, `journal`, `usage` | `true` or `false` |
+| `muted`, `voice`, `typing`, `alwaysOnTop`, `hideFromCapture`, `hideOverFullScreen`, `reduceMotion`, `remindQuestions`, `welcomeBack`, `journal`, `usage`, `officeCat`, `music`, `revenge` | `true` or `false` |
 
 After changing the port, pick **Connect Agents** again so that your hooks use the new one. If the port is
 taken, the overlay still runs and the menu says that hooks are off.
@@ -353,14 +368,14 @@ To use your own characters, see [`assets/README.md`](assets/README.md).
 - `src/renderer/`: `scene.ts` (brings everything together), `agents.ts` (which session gets a desk), `desk.ts`
   (a bot and its desk), `whip.ts` (the whip and its curve), `stage.ts` (positions), `sprites.ts` (sprite sheets),
   `dev-art.ts`, `bot-art.ts`, `props.ts` and `bubble.ts` (art), `gauges.ts` (context and limits), `replay.ts` and
-  `gif.ts` (the last seconds), `seasons.ts` (outfits), `temper.ts` (strikes), `particles.ts`, `audio.ts` (sounds),
-  `voice.ts` (beep voices), `chatter.ts` (who speaks when), `font.ts`, `app.ts` (startup), `mouse.ts`,
+  `gif.ts` (the last seconds), `cat.ts` (the office cat), `play.ts` (games between desks), `backdrops.ts`, `seasons.ts` (outfits), `temper.ts` (strikes), `particles.ts`, `audio.ts` (sounds),
+  `music.ts`, `voice.ts` (beep voices), `chatter.ts` (who speaks when), `font.ts`, `app.ts` (startup), `mouse.ts`,
   `settings*.ts` (the settings window), and `journal.ts`, `charts.ts` and `week-card.ts` (the journal window)
 - `src/shared/`: `types.ts` (types and IPC channel names both sides use), `strings.ts` (every text, with its
   translation), `projects.ts` (colours and rules) and `letters.ts` (what the pixel font can draw)
 - `Casks/` and `packaging/`: written by `scripts/packages.mjs` after each release
 
-There are no runtime dependencies. All art, icons and sounds are generated in code.
+There are no runtime dependencies. All art, icons, sounds and music are generated in code.
 
 ## Contribute
 

@@ -1,3 +1,4 @@
+import { layered } from './backdrops';
 import { GifWriter } from './gif';
 
 const KEPT_MS = 6000;
@@ -28,7 +29,8 @@ export class Replay {
     while (now - (this.frames[0]?.at ?? now) > KEPT_MS) this.frames.shift();
   }
 
-  async save(dark: boolean): Promise<Uint8Array | null> {
+  /** `behind` is the wall behind the characters, if there is one. */
+  async save(dark: boolean, behind: ImageData | null): Promise<Uint8Array | null> {
     const frames = [...this.frames];
     const first = frames[0]?.image;
     if (!first || frames.length < 2) return null;
@@ -42,7 +44,9 @@ export class Replay {
     for (const [i, { image, at }] of frames.entries()) {
       const until = frames[i + 1]?.at ?? at + FRAME_CS * 10;
       // A hidden overlay leaves gaps, which nobody wants to watch.
-      gif.add(image.data, Math.min(50, Math.max(2, Math.round((until - at) / 10))));
+      const fits = behind?.width === width;
+      const picture = behind && fits ? layered(image, behind) : image.data;
+      gif.add(picture, Math.min(50, Math.max(2, Math.round((until - at) / 10))));
       // Let the scene go on in between. While it is hidden, a timer takes a second.
       if (!document.hidden) await new Promise((resolve) => window.setTimeout(resolve));
     }

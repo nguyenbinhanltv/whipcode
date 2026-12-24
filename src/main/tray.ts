@@ -9,10 +9,12 @@ import {
 import type { Text } from '../shared/strings';
 import {
   AGENTS,
+  BACKDROPS,
   MAX_DESKS,
   VOLUMES,
   WEAPONS,
   type Agent,
+  type Backdrop,
   type HookStatus,
   type OverlayEvent,
   type QuietHours,
@@ -194,6 +196,15 @@ const WEAPON_LABELS: Record<Weapon, Text> = {
   feather: 'Feather',
   keyboard: 'Keyboard',
   fish: 'Fish',
+  slipper: 'Honeycomb Slipper',
+  duster: 'Feather Duster',
+  fan: 'Palm Leaf Fan',
+};
+const BACKDROP_LABELS: Record<Backdrop, Text> = {
+  none: 'No Background',
+  cafe: 'Coffee Shop',
+  servers: 'Server Room',
+  beach: 'Beach',
 };
 const SIZE_LABELS: Record<Size, Text> = { small: 'Small', medium: 'Medium', large: 'Large' };
 const VOLUME_LABELS: Record<Volume, Text> = {
@@ -315,6 +326,7 @@ export class AppTray {
             { type: 'separator' },
             toggle('Beep Voices', voice, { voice: !voice }),
             toggle('Typing Sound', typing, { typing: !typing }),
+            toggle('Music While Agents Work', settings.music, { music: !settings.music }),
             { type: 'separator' },
             ...choose<QuietHours | null>(
               withCurrent([null, ...QUIET_HOURS], quietHours),
@@ -344,6 +356,17 @@ export class AppTray {
                 desks === 1 ? say('One Desk for Everyone') : say('Up to {0} Desks', desks),
               (desks) => ({ desks }),
             ),
+            { type: 'separator' },
+            {
+              label: say('Background'),
+              submenu: choose(
+                BACKDROPS,
+                settings.backdrop,
+                (backdrop) => say(BACKDROP_LABELS[backdrop]),
+                (backdrop) => ({ backdrop }),
+              ),
+            },
+            toggle('Office Cat', settings.officeCat, { officeCat: !settings.officeCat }),
             { type: 'separator' },
             toggle('Always on Top', settings.alwaysOnTop, { alwaysOnTop: !settings.alwaysOnTop }),
             toggle('Reduce Flashes and Shaking', settings.reduceMotion, {

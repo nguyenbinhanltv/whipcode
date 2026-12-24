@@ -112,7 +112,10 @@ async function main(): Promise<void> {
   }
 
   const store = new Store(join(app.getPath('userData'), 'config.json'));
-  const overlay = new OverlayWindow(store, () => refreshTray());
+  const overlay = new OverlayWindow(store, () => {
+    send(IPC.shown, overlay.visible);
+    refreshTray();
+  });
   const { win } = overlay;
   const lastEvents = new RecentMap<OverlayEvent>();
   const port = resolvePort(store);
@@ -280,7 +283,12 @@ async function main(): Promise<void> {
     sounds: store.get('sounds'),
     voice: store.get('voice'),
     typing: store.get('typing'),
+    music: store.get('music'),
     weapon: store.get('weapon'),
+    backdrop: store.get('backdrop'),
+    officeCat: store.get('officeCat'),
+    revenge: store.get('revenge'),
+    birthday: store.get('birthday'),
     reduceMotion: store.get('reduceMotion'),
     silenceAfter: store.get('silenceAfter'),
     desks: store.get('desks'),

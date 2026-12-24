@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import {
+  BACKDROPS,
   CHARACTERS,
   CLOTHES,
   HAIRS,
@@ -45,7 +46,12 @@ const DEFAULTS: StoreData = {
   sounds: { question: 'doorbell', done: 'chime', error: 'low' },
   voice: true,
   typing: false,
+  music: false,
   weapon: 'whip',
+  backdrop: 'none',
+  officeCat: true,
+  revenge: true,
+  birthday: '',
   hotkey: DEFAULT_HOTKEY,
   jumpHotkey: '',
   quietHours: null,
@@ -87,6 +93,14 @@ function parseSounds(raw: unknown): StoreData['sounds'] {
   return Object.fromEntries(sounds) as StoreData['sounds'];
 }
 
+/** `MM-DD`, or empty for anything that is no day of the year. */
+function parseBirthday(raw: unknown): string {
+  const [, month, day] = /^(\d\d)-(\d\d)$/.exec(String(raw)) ?? [];
+  // A leap year, so that the 29th of February counts.
+  const date = new Date(2024, Number(month) - 1, Number(day));
+  return date.getMonth() === Number(month) - 1 && date.getDate() === Number(day) ? String(raw) : '';
+}
+
 /** Keeps every well-formed field and falls back to the default for the rest. */
 function parse(raw: unknown): StoreData {
   if (typeof raw !== 'object' || raw === null) return { ...DEFAULTS };
@@ -108,7 +122,12 @@ function parse(raw: unknown): StoreData {
     sounds: parseSounds(data['sounds']),
     voice: flag('voice'),
     typing: flag('typing'),
+    music: flag('music'),
     weapon: oneOf(WEAPONS, data['weapon'], DEFAULTS.weapon),
+    backdrop: oneOf(BACKDROPS, data['backdrop'], DEFAULTS.backdrop),
+    officeCat: flag('officeCat'),
+    revenge: flag('revenge'),
+    birthday: parseBirthday(data['birthday']),
     hotkey: keys('hotkey'),
     jumpHotkey: keys('jumpHotkey'),
     quietHours: parseQuietHours(data['quietHours']),

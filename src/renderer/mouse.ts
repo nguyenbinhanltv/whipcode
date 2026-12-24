@@ -210,7 +210,7 @@ export function wireMouse(
   canvas.addEventListener('pointerdown', (event) => {
     if (event.button !== 0 || !over(event)) return;
     const { x, y } = toScene(event.clientX, event.clientY);
-    if (!open(scene.openableAt(x, y))) onWhip(x);
+    if (!open(scene.openableAt(x, y)) && !scene.stroke(x, y)) onWhip(x);
   });
 
   handle.addEventListener('pointerdown', (event) => {
