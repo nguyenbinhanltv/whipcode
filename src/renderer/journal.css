@@ -1,0 +1,308 @@
+:root {
+  --worked: #b9572f;
+  --waited: #2a78d6;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --worked: #d97757;
+    --waited: #3987e5;
+  }
+}
+
+main {
+  max-width: 860px;
+}
+
+.card.chart-card {
+  padding: 14px;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 26px 0 10px;
+}
+
+.toolbar h2 {
+  flex: 1;
+  margin: 0;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.tiles.two {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.tile {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+}
+
+.tile span,
+.tile small {
+  display: block;
+  color: var(--quiet);
+  font-size: 12px;
+}
+
+.tile strong {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+h3 {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.legend {
+  display: flex;
+  gap: 16px;
+  margin: 0 0 8px;
+  color: var(--quiet);
+  font-size: 12px;
+}
+
+.legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 3px;
+}
+
+.chart,
+.lane {
+  display: block;
+}
+
+.chart text,
+.hours {
+  fill: var(--quiet);
+  color: var(--quiet);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.grid {
+  stroke: var(--line);
+}
+
+.axis {
+  stroke: var(--quiet);
+}
+
+.hit {
+  fill: transparent;
+}
+
+.mark.worked,
+.key.worked,
+.legend .worked {
+  fill: var(--worked);
+  background: var(--worked);
+}
+
+.mark.waited,
+.key.waited,
+.legend .waited {
+  fill: var(--waited);
+  background: var(--waited);
+}
+
+.column:hover .mark,
+.column:focus .mark,
+.bar:hover .mark,
+.bar:focus .mark {
+  filter: brightness(1.15);
+}
+
+.column:hover .hit {
+  fill: var(--line);
+  fill-opacity: 0.45;
+}
+
+.bars {
+  display: grid;
+  gap: 2px;
+}
+
+.bar,
+.lane-row {
+  display: grid;
+  grid-template-columns: minmax(60px, 30%) 1fr 74px;
+  align-items: center;
+  gap: 10px;
+  min-height: 24px;
+}
+
+.lane-row {
+  grid-template-columns: 110px 1fr 74px;
+}
+
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.name .dot {
+  display: inline-block;
+  margin-right: 6px;
+  border: 0;
+  vertical-align: -1px;
+}
+
+.value {
+  color: var(--quiet);
+  font-size: 12px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.track .mark {
+  display: block;
+  min-width: 2px;
+  height: 12px;
+  border-radius: 0 4px 4px 0;
+}
+
+.hours {
+  position: relative;
+  height: 16px;
+}
+
+.hours span {
+  position: absolute;
+  transform: translateX(-50%);
+}
+
+#tooltip {
+  position: fixed;
+  z-index: 1;
+  max-width: 280px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 22%);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+#tooltip[hidden] {
+  display: none;
+}
+
+#tooltip b {
+  display: block;
+  font-weight: 600;
+}
+
+#tooltip .key {
+  display: inline-block;
+  width: 12px;
+  height: 3px;
+  margin-right: 6px;
+  border-radius: 2px;
+  vertical-align: middle;
+}
+
+#tooltip .key.none {
+  display: none;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+th,
+td {
+  padding: 5px 8px;
+  border-top: 1px solid var(--line);
+  text-align: right;
+}
+
+th {
+  border-top: 0;
+  color: var(--quiet);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+th:first-child,
+td:first-child {
+  text-align: left;
+}
+
+table + table {
+  margin-top: 18px;
+}
+
+details {
+  margin-top: 10px;
+}
+
+summary {
+  padding: 6px 2px;
+  color: var(--quiet);
+  cursor: pointer;
+}
+
+.note {
+  margin: 0;
+  padding: 12px 14px;
+  font: inherit;
+  white-space: pre-wrap;
+  user-select: text;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--line);
+}
+
+.actions label {
+  flex: 1;
+}
+
+.actions output {
+  color: var(--quiet);
+  font-size: 12px;
+}
+
+#card {
+  display: block;
+  width: 100%;
+  border-radius: 8px 8px 0 0;
+  image-rendering: pixelated;
+}
+
+.empty {
+  padding: 14px;
+  color: var(--quiet);
+}

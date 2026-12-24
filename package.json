@@ -1,6 +1,6 @@
 {
   "name": "claude-whipper",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "A tiny pixel-art desktop overlay: a dev on a deadline, a whip, and a very busy coding agent.",
   "keywords": [
     "electron",

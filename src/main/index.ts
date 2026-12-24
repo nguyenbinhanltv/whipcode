@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import {
   Notification,
   app,
+  ClipboardItem,
+  clipboard,
   ipcMain,
   powerMonitor,
   shell,
@@ -18,6 +20,7 @@ import {
   type Agent,
   type Banner,
   type Hotkey,
+  type JournalPayload,
   type InitPayload,
   type Mark,
   type PackFile,
@@ -33,7 +36,15 @@ import { roughTime, say as translate, sayLabel, timeOfDay, type Language } from 
 import { Attention, needsYou } from './attention';
 import { Connections } from './connections';
 import { Countdown } from './countdown';
-import { checkForUpdates, connectAgent, removePack, saveReplay, type Say } from './dialogs';
+import {
+  checkForUpdates,
+  connectAgent,
+  removePack,
+  saveCsv,
+  saveReplay,
+  saveWeekCard,
+  type Say,
+} from './dialogs';
 import { HookInstaller, TARGETS } from './hook-installer';
 import { startHookServer, type HookServer } from './hook-server';
 import { TEST_SESSION } from './hook-test';
@@ -41,6 +52,7 @@ import { HostApps } from './host-apps';
 import { Journal } from './journal';
 import { registerHotkey, unregisterHotkeys } from './hotkey';
 import { Packs } from './packs';
+import { PageWindow } from './page-window';
 import { Presence } from './presence';
 import { isQuiet } from './quiet-hours';
 import { RecentMap } from './recent';
@@ -48,7 +60,6 @@ import { Reminders, isQuestion, type ReminderKind } from './reminders';
 import { ACHIEVEMENTS, Stats } from './stats';
 import { Store, resolvePort, type StoreData } from './store';
 import { SessionNames } from './session-names';
-import { SettingsWindow } from './settings-window';
 import { AppTray } from './tray';
 import { OverlayWindow } from './window';
 
@@ -64,6 +75,13 @@ const TEST_LINGERS_MS = 6000;
 /** How often to look whether you are at the computer. */
 const PRESENCE_MS = 5000;
 const SNOOZE_MS = 60 * 60_000;
+
+const MAX_PNG_BYTES = 8_000_000;
+const PNG_HEAD = [0x89, 0x50, 0x4e, 0x47];
+const isPng = (data: unknown): data is Uint8Array =>
+  data instanceof Uint8Array &&
+  data.length < MAX_PNG_BYTES &&
+  PNG_HEAD.every((byte, i) => data[i] === byte);
 
 const toUrl = (png: Buffer): string => `data:image/png;base64,${png.toString('base64')}`;
 
@@ -326,8 +344,12 @@ async function main(): Promise<void> {
     refreshTray();
   };
   const connect = (agent: Agent): void => void connectAgent(installer, agent, say).then(refreshTray);
-  const settingsWindow = new SettingsWindow(
-    (): SettingsPayload => ({
+  const settingsWindow = new PageWindow({
+    name: 'settings',
+    width: 620,
+    height: 720,
+    channels: { payload: IPC.settingsPayload, show: IPC.settingsShow },
+    payload: (): SettingsPayload => ({
       values: store.all,
       language: language(),
       platform: process.platform,
@@ -342,7 +364,25 @@ async function main(): Promise<void> {
       statusLineTaken: installer.statusLineTaken,
       deadline: countdown.endsAt,
     }),
-  );
+  });
+  const journalWindow = new PageWindow({
+    name: 'journal',
+    width: 780,
+    height: 820,
+    channels: { payload: IPC.journalPayload, show: IPC.journalShow },
+    payload: (): JournalPayload => {
+      const { character, hair, hairColor, clothes } = store.all;
+      const agents = AGENTS.filter((agent) => stats.totals.finished[agent] > 0);
+      return {
+        ...journal.view(language()),
+        language: language(),
+        enabled: store.get('journal'),
+        projects: store.get('projects'),
+        agents: agents.length > 0 ? agents : ['claude'],
+        style: { character, hair, hairColor, clothes },
+      };
+    },
+  });
 
   /** Projects of the last weeks, of open sessions, and those with a rule. */
   const knownProjects = (): string[] => {
@@ -370,6 +410,7 @@ async function main(): Promise<void> {
     countDown,
     saveReplay: () => send(IPC.captureReplay, null),
     openSettings: (section) => settingsWindow.open(section),
+    openJournal: () => journalWindow.open(),
     checkForUpdates: () => void checkForUpdates(say),
     quit: () => app.quit(),
   });
@@ -426,6 +467,7 @@ async function main(): Promise<void> {
     if (now !== shownQuiet || written !== shownJournal) refreshTray();
     shownQuiet = now;
     shownJournal = written;
+    journalWindow.refresh();
   }, CLOCK_MS);
 
   const presence = new Presence(
@@ -494,10 +536,32 @@ async function main(): Promise<void> {
   );
   ipcMain.on(IPC.hide, () => overlay.hide());
 
+  // Only the journal window may ask for the journal.
+  const fromJournal = (event: IpcMainEvent): boolean => journalWindow.owns(event.sender.id);
+  ipcMain.handle(IPC.journalLoad, (event) =>
+    journalWindow.owns(event.sender.id) ? journalWindow.payload : null,
+  );
+  const notCopied = (error: unknown): void => console.warn('[journal] could not copy:', error);
+  ipcMain.on(IPC.journalCopyNote, (event) => {
+    const note = fromJournal(event) ? journal.note(language()) : null;
+    if (note) clipboard.writeText(note).catch(notCopied);
+  });
+  ipcMain.on(IPC.journalExport, (event) => {
+    if (fromJournal(event)) void saveCsv(journal.csv(), say);
+  });
+  ipcMain.on(IPC.journalSaveCard, (event, png: unknown) => {
+    if (fromJournal(event) && isPng(png)) void saveWeekCard(png, say);
+  });
+  ipcMain.on(IPC.journalCopyCard, (event, png: unknown) => {
+    if (!fromJournal(event) || !isPng(png)) return;
+    const picture = new Blob([new Uint8Array(png)], { type: 'image/png' });
+    clipboard.write([new ClipboardItem({ 'image/png': picture })]).catch(notCopied);
+  });
+
   // The settings window may change more than the overlay, so check who is asking.
   const fromSettings = (event: IpcMainEvent): boolean => settingsWindow.owns(event.sender.id);
   ipcMain.handle(IPC.settingsLoad, (event) =>
-    settingsWindow.owns(event.sender.id) ? settingsWindow.payload() : null,
+    settingsWindow.owns(event.sender.id) ? settingsWindow.payload : null,
   );
   ipcMain.on(IPC.settingsChange, (event, changes: unknown) => {
     if (fromSettings(event)) change(store.accept(changes));

@@ -108,8 +108,14 @@ const ASK_TOOLS = new Set([
   'requestuserinput',
 ]);
 
+/** Tools that wait for you, or for subagents that report their own tools. */
+const UNTIMED_TOOLS = new Set([...ASK_TOOLS, 'exitplanmode', 'agent', 'task', 'taskoutput']);
+
 /** Long enough for any real id, short enough to be a key. */
 const MAX_ID = 100;
+
+/** Of the journal, where there is more room than in a bubble. */
+const MAX_TOOL = 30;
 
 const squash = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]/g, '');
 
@@ -171,6 +177,15 @@ function backgroundJobs(payload: Json): string[] {
     const over = /^(completed|failed|killed|stopped)$/.test(text(task, 'status'));
     return over || task['type'] === 'subagent' ? [] : [text(task, 'id').slice(0, MAX_ID)];
   });
+}
+
+/** How long a tool ran, for the journal. Claude Code leaves out the time it waited for your OK. */
+function toolUse(event: string, payload: Json): OverlayEvent['used'] {
+  const time = payload['duration_ms'];
+  if (event !== 'posttooluse' && event !== 'posttoolusefailure') return undefined;
+  if (typeof time !== 'number' || !Number.isFinite(time) || time < 0) return undefined;
+  const tool = readableTool(payload, MAX_TOOL);
+  return tool === '' || UNTIMED_TOOLS.has(toolName(payload)) ? undefined : { tool, time: time / 1000 };
 }
 
 function toState(agent: Agent, event: string, payload: Json): State | null {
@@ -374,6 +389,7 @@ export class AgentHooks {
     if (!last || !isOutdated(event, next, last)) {
       this.last.set(key, next);
       const tasks = this.taskCount(`${agent}/${parent}`);
+      const used = toolUse(event, payload);
       events.push({
         agent,
         session,
@@ -383,6 +399,7 @@ export class AgentHooks {
         ...(title ? { title } : {}),
         ...(mode ? { mode } : {}),
         ...(tasks ? { tasks } : {}),
+        ...(used ? { used } : {}),
         ...(event === 'sessionend' ? { gone: true } : {}),
       });
     }

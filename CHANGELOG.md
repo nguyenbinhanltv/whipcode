@@ -2,6 +2,17 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.9.0] - 2026-12-24
+
+### Added
+
+- A window for the journal, with a timeline of today and charts of the last 7, 14 or 30 days
+- Time per tool, as Claude Code reports it
+- How fast you answer, this week and the week before
+- What was done on the last working day, as text to copy
+- Your week as a picture to share, without the names of projects unless you want them
+- Export of the journal as CSV
+
 ## [0.8.0] - 2026-12-24
 
 ### Added
@@ -150,6 +161,7 @@ Not published as a release.
 - A local hook server that follows Claude Code, Codex, Grok Build and Antigravity, with one state per session
 - Generated sounds and beep voices
 
+[0.9.0]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.9.0
 [0.8.0]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.8.0
 [0.7.0]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.7.0
 [0.6.0]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.6.0

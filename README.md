@@ -84,7 +84,7 @@ Run `pnpm dist` on the system you are building for.
 - **Subagents:** each one is a small bot that runs errands around the desk of its session.
 - **Tasks:** when Claude Code keeps a list of tasks, a flip chart shows how many are done.
 - **Journal:** the menu shows how long agents worked on each project, today and in the last 7 days, and how long
-  they waited for you.
+  they waited for you. **Journal > Open Journal...** shows [more](#journal).
 - **Who is who:** a session is called after its project. A second session in the same project is `shop 2`, a worktree
   shows its name on a tab of its own, and a session you named yourself keeps that name.
 - **Background commands:** when Claude Code stops while a command it started goes on, the bot watches a pot on a stove. It
@@ -134,7 +134,7 @@ The menu itself has the most used settings:
 | Shortcut        | A few key combinations, or none                                                    |
 | Connect Agents  | Adds, removes and checks the hooks, see below                                      |
 | Stats           | Whips, coffees and achievements, kept on this computer only                        |
-| Journal         | Time per project, and a switch to turn the journal off                             |
+| Journal         | Time per project, the journal window, and a switch to turn the journal off         |
 | Open at Login   | Only in the installed app                                                          |
 
 If your system is set to reduce motion, the overlay does not flash or shake. **Look > Reduce Flashes and
@@ -144,6 +144,18 @@ Shaking** does the same without that setting. **Hide over Full-Screen Apps** exi
 versions may ignore that, so check it before you count on it.
 
 Empty areas of the overlay let clicks through to whatever is underneath.
+
+### Journal
+
+![The journal: a timeline of today, and how long agents worked on each day, project and tool, with sample data](docs/journal.png)
+
+- **Today:** when agents worked on each project, and when they waited for you
+- **The last 7, 14 or 30 days:** time per day, project and tool, as charts and as tables. The times of tools come from Claude
+  Code. They leave out the time a tool waited for your permission
+- **How fast you answer:** this week and the week before
+- **Last working day:** what was done, as text to paste into a stand-up or a time sheet
+- **Your week as a picture:** a pixel card to share. It leaves out the names of your projects unless you want them there
+- **Export as CSV...:** one line for each day and project, for a spreadsheet
 
 ## Connect your coding agents
 
@@ -174,7 +186,7 @@ agents do not report the approval itself.
 
 The hooks pass their hook data, which includes commands and file contents, to the overlay on your
 machine. It reads only the names of the event, the tool, the working folder and the session, the ids of the session and its
-tasks, the permission mode, how many commands run in the background, and status flags. If you turn on context and limits, it also reads those percentages and when they reset. It does not store or log the rest. The journal keeps folder names and times for 30 days,
+tasks, the permission mode, how many commands run in the background, how long a tool ran, and status flags. If you turn on context and limits, it also reads those percentages and when they reset. It does not store or log the rest. The journal keeps folder names, tool names and times for 30 days,
 in a file on your computer. To notice that you are back, the app asks the system how long ago you last touched the keyboard or mouse, never what you
 typed. On macOS the hooks also say which app the session runs
 in, so that a click can bring it to the front. If the overlay is closed, the hooks do nothing.
@@ -333,7 +345,7 @@ To use your own characters, see [`assets/README.md`](assets/README.md).
 ## Code map
 
 - `src/main/`: window, tray, hotkey, hook server and settings. `agent-hooks.ts` translates each agent's
-  hooks, `hook-installer.ts` writes them, `settings-window.ts` and `dialogs.ts` talk to you, `packs.ts` keeps your own
+  hooks, `hook-installer.ts` writes them, `page-window.ts` and `dialogs.ts` talk to you, `packs.ts` keeps your own
   characters, `connections.ts` and `hook-test.ts` check the hooks,
   `session-names.ts` tells sessions apart, `attention.ts` knows who waits and what you missed, `presence.ts` whether you
   are there, `countdown.ts`, `reminders.ts`, `journal.ts` and `stats.ts` do what their names say
@@ -342,7 +354,8 @@ To use your own characters, see [`assets/README.md`](assets/README.md).
   (a bot and its desk), `whip.ts` (the whip and its curve), `stage.ts` (positions), `sprites.ts` (sprite sheets),
   `dev-art.ts`, `bot-art.ts`, `props.ts` and `bubble.ts` (art), `gauges.ts` (context and limits), `replay.ts` and
   `gif.ts` (the last seconds), `seasons.ts` (outfits), `temper.ts` (strikes), `particles.ts`, `audio.ts` (sounds),
-  `voice.ts` (beep voices), `chatter.ts` (who speaks when), `font.ts`, `app.ts` (startup), `mouse.ts` and `settings*.ts` (the settings window)
+  `voice.ts` (beep voices), `chatter.ts` (who speaks when), `font.ts`, `app.ts` (startup), `mouse.ts`,
+  `settings*.ts` (the settings window), and `journal.ts`, `charts.ts` and `week-card.ts` (the journal window)
 - `src/shared/`: `types.ts` (types and IPC channel names both sides use), `strings.ts` (every text, with its
   translation), `projects.ts` (colours and rules) and `letters.ts` (what the pixel font can draw)
 - `Casks/` and `packaging/`: written by `scripts/packages.mjs` after each release

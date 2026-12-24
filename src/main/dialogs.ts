@@ -72,26 +72,47 @@ export async function removePack(folder: string, name: string, say: Say): Promis
   return true;
 }
 
-/** Lets the user choose where the GIF goes, and shows it there. */
+/** Lets the user choose where a file goes, and shows it there. */
+async function saveFile(
+  data: Uint8Array | string,
+  { folder, name, failed }: { folder: 'pictures' | 'documents'; name: string; failed: string },
+): Promise<void> {
+  app.focus({ steal: true });
+  const extension = name.slice(name.lastIndexOf('.') + 1);
+  const { filePath } = await dialog.showSaveDialog({
+    defaultPath: join(app.getPath(folder), name),
+    filters: [{ name: extension.toUpperCase(), extensions: [extension] }],
+  });
+  if (!filePath) return;
+  try {
+    await writeFile(filePath, data);
+    shell.showItemInFolder(filePath);
+  } catch (error) {
+    await ask({ type: 'error', message: failed, detail: String(error) });
+  }
+}
+
+const stamp = (length: number): string => new Date().toISOString().slice(0, length).replace(/[:T]/g, '-');
+
 export async function saveReplay(gif: Uint8Array | null, say: Say): Promise<void> {
   if (!gif) {
     const detail = say('Show the overlay first and wait a moment.');
     await ask({ type: 'info', message: say('Nothing to save yet.'), detail });
     return;
   }
-  app.focus({ steal: true });
-  const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-  const { filePath } = await dialog.showSaveDialog({
-    defaultPath: join(app.getPath('pictures'), `claude-whipper-${stamp}.gif`),
-    filters: [{ name: 'GIF', extensions: ['gif'] }],
-  });
-  if (!filePath) return;
-  try {
-    await writeFile(filePath, gif);
-    shell.showItemInFolder(filePath);
-  } catch (error) {
-    await ask({ type: 'error', message: say('Could not save the GIF.'), detail: String(error) });
-  }
+  const name = `claude-whipper-${stamp(19)}.gif`;
+  await saveFile(gif, { folder: 'pictures', name, failed: say('Could not save the GIF.') });
+}
+
+export async function saveWeekCard(png: Uint8Array, say: Say): Promise<void> {
+  const name = `claude-whipper-week-${stamp(10)}.png`;
+  await saveFile(png, { folder: 'pictures', name, failed: say('Could not save the file.') });
+}
+
+export async function saveCsv(csv: string, say: Say): Promise<void> {
+  const name = `claude-whipper-journal-${stamp(10)}.csv`;
+  // Excel only takes a file for UTF-8 when it starts with this mark.
+  await saveFile(`\ufeff${csv}`, { folder: 'documents', name, failed: say('Could not save the file.') });
 }
 
 export async function checkForUpdates(say: Say): Promise<void> {

@@ -161,6 +161,7 @@ export interface TrayActions {
   saveReplay(): void;
   /** `section` is the id of a heading to start at. */
   openSettings(section?: string): void;
+  openJournal(): void;
   checkForUpdates(): void;
   quit(): void;
 }
@@ -425,6 +426,8 @@ export class AppTray {
         {
           label: say('Journal'),
           submenu: [
+            { label: say('Open Journal...'), click: () => actions.openJournal() },
+            { type: 'separator' as const },
             ...state.journal.flatMap(({ title, lines }) => [
               { label: title, enabled: false },
               ...lines.map((label) => ({ label: `    ${label}`, enabled: false })),

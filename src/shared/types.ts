@@ -43,6 +43,8 @@ export interface OverlayEvent {
   newTurn?: boolean;
   /** How many seconds the turn took that is over now. */
   took?: number;
+  /** A tool that has just finished, and how many seconds it ran. */
+  used?: { tool: string; time: number };
   /** The turn is over, although it did not end well. */
   turnOver?: boolean;
   /** Why the turn failed, when the reason has a picture of its own. */
@@ -329,6 +331,65 @@ export interface WhipperApi {
   hide(): void;
 }
 
+// -- Journal --------------------------------------------------------------------
+
+/** Times are in seconds. */
+export interface DayTimes {
+  worked: number;
+  waited: number;
+  /** Finished turns. */
+  done: number;
+}
+export interface ToolTime {
+  tool: string;
+  uses: number;
+  time: number;
+}
+export interface JournalDay {
+  /** Midnight, in milliseconds. */
+  start: number;
+  projects: (DayTimes & { project: string })[];
+  tools: ToolTime[];
+}
+/** A stretch of a day, in milliseconds. */
+export interface Span {
+  project: string;
+  doing: 'worked' | 'waited';
+  from: number;
+  to: number;
+}
+export interface AnswerTimes {
+  count: number;
+  median: number | null;
+}
+export interface JournalView {
+  /** The oldest first. The last one is today. */
+  days: JournalDay[];
+  today: Span[];
+  /** The last seven days, and the seven before them. */
+  answers: [AnswerTimes, AnswerTimes];
+  /** What was done on the last working day, as text. */
+  note: string | null;
+}
+export interface JournalPayload extends JournalView {
+  language: Language;
+  enabled: boolean;
+  projects: ProjectRules;
+  /** The agents that have finished a turn for you. */
+  agents: Agent[];
+  style: DevStyle;
+}
+
+/** What the preload exposes as `window.journal`. Pictures are PNG files. */
+export interface JournalApi {
+  load(): Promise<JournalPayload>;
+  onUpdate(listener: (payload: JournalPayload) => void): void;
+  copyNote(): void;
+  exportCsv(): void;
+  saveCard(png: Uint8Array): void;
+  copyCard(png: Uint8Array): void;
+}
+
 export const IPC = {
   init: 'whipper:init',
   event: 'whipper:event',
@@ -359,6 +420,13 @@ export const IPC = {
   settingsCountDown: 'settings:count-down',
   settingsAddPack: 'settings:add-pack',
   settingsRemovePack: 'settings:remove-pack',
+  journalLoad: 'journal:load',
+  journalPayload: 'journal:payload',
+  journalShow: 'journal:show',
+  journalCopyNote: 'journal:copy-note',
+  journalExport: 'journal:export',
+  journalSaveCard: 'journal:save-card',
+  journalCopyCard: 'journal:copy-card',
   sprites: 'whipper:sprites',
   deadline: 'whipper:deadline',
   alarm: 'whipper:alarm',

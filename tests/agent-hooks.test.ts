@@ -389,3 +389,17 @@ test('after a usage limit, a session goes on by itself or asks for you', () => {
   assert.equal(notify('agent_needs_input'), 'idle:Need input!');
   assert.equal(notify('agent_completed'), null);
 });
+
+test('the time a tool ran is passed on, but not the time you were asked something', () => {
+  const hooks = new AgentHooks();
+  const after = (tool_name: string, duration_ms: unknown, event = 'PostToolUse') => {
+    const body = { hook_event_name: event, session_id: 's', cwd: '/x/shop', tool_name, duration_ms };
+    return hooks.read('claude', undefined, JSON.stringify(body))[0]?.used;
+  };
+  assert.deepEqual(after('Bash', 2500), { tool: 'Bash', time: 2.5 });
+  assert.deepEqual(after('mcp__github__create_issue', 40), { tool: 'github', time: 0.04 });
+  assert.deepEqual(after('Bash', 100, 'PostToolUseFailure'), { tool: 'Bash', time: 0.1 });
+  for (const tool of ['AskUserQuestion', 'ExitPlanMode', 'Agent']) assert.equal(after(tool, 9000), undefined);
+  for (const odd of [undefined, '5', -1, null]) assert.equal(after('Bash', odd), undefined);
+  assert.equal(after('Bash', 5, 'PreToolUse'), undefined);
+});

@@ -42,6 +42,8 @@ const VIETNAMESE = {
   // Times.
   '{0}s': '{0} giây',
   '{0}m': '{0} phút',
+  '{0}h': '{0}h',
+  '{0}m {1}s': '{0} phút {1} giây',
   '{0}h {1}m': '{0}h {1}p',
   'under 1m': 'dưới 1 phút',
 
@@ -132,6 +134,54 @@ const VIETNAMESE = {
   'Coffees: {0}': 'Cà phê đã mời: {0}',
   'Finished by {0}: {1}': '{0} làm xong: {1}',
   'Journal': 'Nhật ký',
+  'Open Journal...': 'Mở nhật ký...',
+  'The journal is off. Turn it on in the settings.': 'Nhật ký đang tắt. Bật lại trong phần cài đặt.',
+  'agents worked': 'agent làm việc',
+  'waited for you': 'chờ bạn',
+  'turns done': 'lượt làm xong',
+  'Agents worked': 'Agent làm việc',
+  'Waited for you': 'Chờ bạn',
+  'Turns done': 'Lượt làm xong',
+  'Nothing yet today.': 'Hôm nay chưa có gì.',
+  'Nothing noted down yet.': 'Chưa ghi được gì.',
+  'The Last Days': 'Những ngày qua',
+  'Last {0} Days': '{0} ngày qua',
+  'Period': 'Khoảng thời gian',
+  'Export as CSV...': 'Xuất CSV...',
+  'Time per day': 'Thời gian mỗi ngày',
+  'Time in tools': 'Thời gian theo công cụ',
+  'Claude Code reports these times.': 'Thời gian này do Claude Code báo.',
+  'in total': 'tổng cộng',
+  'uses': 'lần dùng',
+  'on average': 'trung bình',
+  'Show as Tables': 'Xem dạng bảng',
+  'Day': 'Ngày',
+  'Project': 'Dự án',
+  'Tool': 'Công cụ',
+  'Time': 'Thời gian',
+  'Uses': 'Lần dùng',
+  'How Fast You Answer': 'Bạn trả lời nhanh cỡ nào',
+  'Half of your answers came within this time.': 'Một nửa số câu trả lời đến trong khoảng này.',
+  'Last 7 days': '7 ngày qua',
+  'The 7 days before': '7 ngày trước đó',
+  '{0} questions': '{0} câu hỏi',
+  '{0} faster than before': 'nhanh hơn trước {0}',
+  '{0} slower than before': 'chậm hơn trước {0}',
+  'as fast as before': 'như trước',
+  'Last Working Day': 'Ngày làm việc gần nhất',
+  '{0}: {1} of agent work': '{0}: agent làm {1}',
+  '1 turn done': 'xong 1 lượt',
+  '{0} turns done': 'xong {0} lượt',
+  'Copy': 'Sao chép',
+  'Copied': 'Đã sao chép',
+  'Your Week as a Picture': 'Tuần của bạn thành ảnh',
+  'Show the names of projects': 'Hiện tên dự án',
+  'Save...': 'Lưu...',
+  'Could not save the file.': 'Không lưu được tệp.',
+  'My week with agents': 'Tuần của tôi với agent',
+  'of agent work': 'agent làm việc',
+  'I answer within {0}': 'Tôi trả lời trong {0}',
+  'Favourite tool: {0}': 'Công cụ hay dùng: {0}',
   'Today': 'Hôm nay',
   'Last 7 Days': '7 ngày qua',
   '{0}, waited {1} for you': '{0}, chờ bạn {1}',
@@ -344,6 +394,12 @@ export function sayLabel(language: Language, label: string): string {
 }
 
 /** `42s`, `4m`, `1h 5m`. */
+/** `1m 20s`, for times where half a minute makes a difference. */
+export function exactTime(language: Language, seconds: number): string {
+  if (seconds < 60 || seconds >= 600) return roughTime(language, seconds);
+  return say(language, '{0}m {1}s', Math.floor(seconds / 60), Math.floor(seconds % 60));
+}
+
 export function roughTime(language: Language, seconds: number): string {
   if (seconds < 60) return say(language, '{0}s', Math.floor(seconds));
   const minutes = Math.floor(seconds / 60);

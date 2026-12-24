@@ -21,15 +21,16 @@ export function buildOptions({ dev = false } = {}) {
   return [
     { ...node, entryPoints: ['src/main/index.ts'], outfile: 'dist/main/index.js' },
     // The preloads run sandboxed, so each has to be one self-contained CommonJS file.
-    { ...node, entryPoints: ['src/preload/index.ts', 'src/preload/settings.ts'], outdir: 'dist/preload' },
+    { ...node, entryPoints: ['index', 'settings', 'journal'].map((name) => `src/preload/${name}.ts`), outdir: 'dist/preload' },
     {
       ...common,
       platform: 'browser',
       format: 'iife',
       target: 'chrome130',
-      entryPoints: ['app.ts', 'styles.css', 'index.html', 'settings.ts', 'settings.css', 'settings.html'].map(
-        (name) => `src/renderer/${name}`,
-      ),
+      entryPoints: [
+        ...['app.ts', 'styles.css', 'index.html'],
+        ...['settings', 'journal'].flatMap((page) => [`${page}.ts`, `${page}.css`, `${page}.html`]),
+      ].map((name) => `src/renderer/${name}`),
       loader: { '.html': 'copy' },
       outdir: 'dist/renderer',
     },

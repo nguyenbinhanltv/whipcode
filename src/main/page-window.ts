@@ -1,24 +1,38 @@
 import { join } from 'node:path';
 import { BrowserWindow, app } from 'electron';
-import { IPC, type SettingsPayload } from '../shared/types';
 
-/** An ordinary window with everything there is to choose. Exists only while it is open. */
-export class SettingsWindow {
+interface Page<T> {
+  /** The name of its files, such as `settings` for `settings.html`. */
+  name: string;
+  width: number;
+  height: number;
+  payload(): T;
+  /** Where its preload listens for a new payload, and for a section to show. */
+  channels: { payload: string; show: string };
+}
+
+/** An ordinary window with one page. Exists only while it is open. */
+export class PageWindow<T> {
   private win: BrowserWindow | null = null;
 
-  constructor(readonly payload: () => SettingsPayload) {}
+  constructor(private readonly page: Page<T>) {}
+
+  get payload(): T {
+    return this.page.payload();
+  }
 
   /** `section` is the id of a heading to start at. */
   open(section = ''): void {
     app.focus({ steal: true });
     if (this.win) {
       this.win.show();
-      if (section) this.win.webContents.send(IPC.settingsShow, section);
+      if (section) this.win.webContents.send(this.page.channels.show, section);
       return;
     }
+    const { name, width, height } = this.page;
     this.win = new BrowserWindow({
-      width: 620,
-      height: 720,
+      width,
+      height,
       minWidth: 480,
       minHeight: 360,
       show: false,
@@ -27,7 +41,7 @@ export class SettingsWindow {
       title: 'Claude Whipper',
       autoHideMenuBar: true,
       webPreferences: {
-        preload: join(__dirname, '../preload/settings.js'),
+        preload: join(__dirname, `../preload/${name}.js`),
         contextIsolation: true,
         sandbox: true,
         nodeIntegration: false,
@@ -40,7 +54,7 @@ export class SettingsWindow {
     win.on('closed', () => {
       this.win = null;
     });
-    void win.loadFile(join(__dirname, '../renderer/settings.html'), { hash: section });
+    void win.loadFile(join(__dirname, `../renderer/${name}.html`), { hash: section });
   }
 
   /** Whether a message comes from this window. */
@@ -49,6 +63,6 @@ export class SettingsWindow {
   }
 
   refresh(): void {
-    this.win?.webContents.send(IPC.settingsPayload, this.payload());
+    this.win?.webContents.send(this.page.channels.payload, this.payload);
   }
 }
