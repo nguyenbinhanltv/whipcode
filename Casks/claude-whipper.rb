@@ -1,6 +1,6 @@
 cask "claude-whipper" do
-  version "0.9.0"
-  sha256 "e3ced593b3d63f431f7c2ead007ce6b44cde00d37894de55d7ebbd83c8ad1cbe"
+  version "0.11.0"
+  sha256 "7af14507243bd3d76e4f48d33586610ef5dfba92d07a0b8bc153cc1904dd49de"
 
   url "https://github.com/nguyenbinhanltv/whipcode/releases/download/v#{version}/claude-whipper-#{version}-mac-arm64.dmg"
   name "Claude Whipper"
