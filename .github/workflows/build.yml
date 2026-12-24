@@ -75,11 +75,11 @@ jobs:
           shopt -s nullglob
           gh release upload "$tag" release/*.dmg release/*.exe --clobber
 
-  # Points Homebrew and winget to the new installers, then installs with Homebrew as a user would.
+  # Points Homebrew and winget to the new installers.
   packages:
     needs: installers
-    runs-on: macos-latest
-    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
@@ -102,8 +102,18 @@ jobs:
           git add Casks packaging
           git diff --cached --quiet || git commit -m "Point Homebrew and winget to $version"
           git push
-      - name: Install with Homebrew
-        run: |
+
+  # Installs with Homebrew as a user would.
+  homebrew:
+    needs: packages
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - run: |
           brew tap nguyenbinhanltv/whipcode "$PWD"
           brew trust --cask nguyenbinhanltv/whipcode/claude-whipper
           brew install --cask claude-whipper

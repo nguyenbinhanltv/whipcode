@@ -1,6 +1,6 @@
 // Writes the Homebrew cask and the winget manifests for a version that is already released.
 // Run it as: node scripts/packages.mjs 0.5.0
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 
 const REPO = 'nguyenbinhanltv/whipcode';
 const HOME = `https://github.com/${REPO}`;
@@ -9,6 +9,14 @@ const ABOUT = 'Pixel-art desktop overlay that shows what your coding agents are 
 
 const version = process.argv[2] ?? '';
 if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Usage: node scripts/packages.mjs <version>');
+
+// Building an old release again must not take anyone back to it.
+const written = await readFile('Casks/claude-whipper.rb', 'utf8').catch(() => '');
+const newest = /^ {2}version "(.+)"$/m.exec(written)?.[1] ?? version;
+if (newest.localeCompare(version, 'en', { numeric: true }) > 0) {
+  console.log(`The package files already point to ${newest}`);
+  process.exit();
+}
 
 const token = process.env.GH_TOKEN;
 const response = await fetch(`https://api.github.com/repos/${REPO}/releases/tags/v${version}`, {
