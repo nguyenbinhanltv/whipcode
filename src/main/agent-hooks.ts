@@ -1,16 +1,17 @@
 import type { Agent, OverlayEvent } from '../shared/types';
+import { RecentMap } from './recent';
 
 /**
  * Turns the JSON each coding agent pipes to its hooks into an overlay state.
  *
  * Field names differ (`tool_name`, `toolName`, `toolCall.name`) and so do event spellings
  * (`PreToolUse`, `pre_tool_use`), but the events mean the same thing, so everything is
- * normalised first and mapped once. Only names and error flags are read: prompts, commands and
- * file contents in the payload are never kept or logged.
+ * normalised first and mapped once. Only names, session ids and error flags are read: prompts,
+ * commands and file contents in the payload are never kept or logged.
  */
 
 type Json = Record<string, unknown>;
-type State = Omit<OverlayEvent, 'agent'>;
+type State = Omit<OverlayEvent, 'agent' | 'session'>;
 
 const THINKING: State = { state: 'working', label: 'Thinking...' };
 const EDITING: State = { state: 'working', label: 'Editing...' };
@@ -48,6 +49,9 @@ const ASK_TOOLS = new Set([
 ]);
 const ASK_NOTIFICATIONS = new Set(['permissionprompt', 'elicitationdialog']);
 
+/** Long enough for any real id, short enough to be a key. */
+const MAX_ID = 100;
+
 const squash = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]/g, '');
 
 function asObject(value: unknown): Json {
@@ -63,21 +67,26 @@ function text(source: Json, ...keys: string[]): string {
   return '';
 }
 
+/** Without punctuation or case, or '' when the event is not about a tool. */
+function toolName(payload: Json): string {
+  return squash(
+    text(payload, 'tool_name', 'toolName') || text(asObject(payload['toolCall']), 'name'),
+  );
+}
+
 function beforeTool(tool: string): State {
   if (ASK_TOOLS.has(tool)) return NEEDS_INPUT;
   if (EDIT_TOOLS.has(tool)) return EDITING;
   return RUN_TOOLS.has(tool) ? RUNNING : THINKING;
 }
 
-function toState(event: string, payload: Json): State | null {
+function toState(agent: Agent, event: string, payload: Json): State | null {
   switch (event) {
     case 'userpromptsubmit':
     case 'preinvocation':
       return THINKING;
     case 'pretooluse':
-      return beforeTool(
-        squash(text(payload, 'tool_name', 'toolName') || text(asObject(payload['toolCall']), 'name')),
-      );
+      return beforeTool(toolName(payload));
     case 'posttooluse': {
       // Antigravity reports a failed tool in `error`, MCP tools in Codex as `isError`.
       const failed =
@@ -89,10 +98,13 @@ function toState(event: string, payload: Json): State | null {
       return ERROR;
     case 'permissionrequest':
       return NEEDS_INPUT;
-    case 'notification':
-      return ASK_NOTIFICATIONS.has(squash(text(payload, 'notification_type', 'notificationType')))
-        ? NEEDS_INPUT
-        : null;
+    case 'notification': {
+      const type = squash(text(payload, 'notification_type', 'notificationType'));
+      if (ASK_NOTIFICATIONS.has(type)) return NEEDS_INPUT;
+      // Claude sends this a minute after it stops, also when you pressed Esc and no Stop came.
+      // Grok sends it right after every turn, where it would cut the celebration short.
+      return type === 'idleprompt' && agent === 'claude' ? IDLE : null;
+    }
     case 'stop': {
       // Grok sends one more Stop while the session closes; only a finished turn is a win.
       const reason = text(payload, 'reason');
@@ -103,6 +115,7 @@ function toState(event: string, payload: Json): State | null {
     }
     case 'interrupt':
     case 'stopcancelled':
+    case 'subagentstop':
     case 'sessionend':
       return IDLE;
     default:
@@ -113,19 +126,25 @@ function toState(event: string, payload: Json): State | null {
 /** Hooks run in parallel, so a tool report can land this long after the event that followed it. */
 const LATE_MS = 1000;
 
+interface Last {
+  state: State;
+  at: number;
+  tool: string;
+}
+
 export class AgentHooks {
-  private readonly last = new Map<Agent, { state: State; at: number }>();
+  private readonly last = new RecentMap<Last>();
 
   /**
    * `eventName` comes from the URL, for agents whose payload does not name its event.
-   * Returns null for events that should leave the overlay as it is.
+   * Returns nothing for events that should leave the overlay as it is.
    */
   read(
     agent: Agent,
     eventName: string | undefined,
     body: string,
     now = Date.now(),
-  ): OverlayEvent | null {
+  ): OverlayEvent[] {
     let payload: Json;
     try {
       payload = asObject(JSON.parse(body));
@@ -134,19 +153,42 @@ export class AgentHooks {
       payload = {};
     }
     const event = squash(eventName ?? text(payload, 'hook_event_name', 'hookEventName'));
-    const state = toState(event, payload);
-    if (!state) return null;
-    const last = this.last.get(agent);
-    if (last && state !== NEEDS_INPUT && isOutdated(event, last.state, now - last.at)) return null;
-    this.last.set(agent, { state, at: now });
-    return { agent, ...state };
+    const state = toState(agent, event, payload);
+    if (!state) return [];
+
+    // A subagent shares its parent's session id, but works and asks for permission on its own.
+    const parent = text(payload, 'session_id', 'sessionId', 'conversationId').slice(0, MAX_ID);
+    const subagent = text(payload, 'agent_id').slice(0, MAX_ID);
+    const session = subagent === '' ? parent : `${parent}/${subagent}`;
+    const key = `${agent}/${session}`;
+    const next: Last = { state, at: now, tool: toolName(payload) };
+    const last = this.last.get(key);
+    const events: OverlayEvent[] = [];
+    if (!last || !isOutdated(event, next, last)) {
+      this.last.set(key, next);
+      events.push({ agent, session, ...state });
+    }
+    if (event === 'sessionend') {
+      // Subagents that were cut off never report that they stopped.
+      for (const other of [...this.last.keys()]) {
+        if (!other.startsWith(`${key}/`)) continue;
+        this.last.delete(other);
+        events.push({ agent, session: other.slice(agent.length + 1), ...IDLE });
+      }
+    }
+    return events;
   }
 }
 
-function isOutdated(event: string, last: State, elapsed: number): boolean {
+/** Whether `next` says less about the session than what is already known. */
+function isOutdated(event: string, next: Last, last: Last): boolean {
+  if (next.state === NEEDS_INPUT) return false;
   // One-shot runs close right after finishing. Done clears itself, so let it play out.
-  if (event === 'sessionend') return last === DONE;
-  if (elapsed >= LATE_MS) return false;
-  if (event === 'pretooluse') return last === NEEDS_INPUT || last === DONE;
-  return event === 'posttooluse' && last === DONE;
+  if (event === 'sessionend') return last.state === DONE;
+  const late = next.at - last.at < LATE_MS;
+  if (event === 'pretooluse') return late && (last.state === NEEDS_INPUT || last.state === DONE);
+  if (event !== 'posttooluse' && event !== 'posttoolusefailure') return false;
+  if (last.state === DONE) return late;
+  // Another tool of the same turn finished; the question is still open.
+  return last.state === NEEDS_INPUT && last.tool !== '' && last.tool !== next.tool;
 }

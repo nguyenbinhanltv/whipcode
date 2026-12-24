@@ -9,6 +9,8 @@ export type Agent = (typeof AGENTS)[number];
 
 export interface OverlayEvent {
   agent: Agent;
+  /** Tells apart several sessions (and subagents) of one agent. Empty when unknown. */
+  session: string;
   state: WhipperState;
   label?: string;
 }
@@ -27,7 +29,7 @@ export type SpriteSources = Record<'dev' | Agent, string | null>;
 export interface InitPayload {
   muted: boolean;
   sprites: SpriteSources;
-  /** Each agent's latest hook state, oldest first, so a reloaded renderer can resume. */
+  /** What each session is busy with or waiting for, oldest first, to resume after a reload. */
   lastEvents: OverlayEvent[];
 }
 

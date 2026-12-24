@@ -57,7 +57,7 @@ export function parseEvent(body: string): OverlayEvent {
     throw new HttpError(400, 'label must be a string');
   }
   const cleaned = label === undefined ? '' : cleanLabel(label);
-  const event = { agent: 'claude', state: state as WhipperState } as const;
+  const event = { agent: 'claude', session: '', state: state as WhipperState } as const;
   return cleaned ? { ...event, label: cleaned } : event;
 }
 
@@ -105,8 +105,7 @@ async function route(
   if (agent !== undefined) {
     if (!AGENTS.includes(agent as Agent)) throw new HttpError(404, 'unknown tool');
     if (req.method !== 'POST') throw new HttpError(405, 'use POST');
-    const event = hooks.read(agent as Agent, eventName, await readBody(req, MAX_HOOK_BYTES));
-    if (event) onEvent(event);
+    hooks.read(agent as Agent, eventName, await readBody(req, MAX_HOOK_BYTES)).forEach(onEvent);
     return send(res, 200, {});
   }
   throw new HttpError(404, 'not found');

@@ -4,13 +4,13 @@ import { app, ipcMain, type IpcMainEvent } from 'electron';
 import {
   AGENTS,
   IPC,
-  type Agent,
   type InitPayload,
   type OverlayEvent,
   type SpriteSources,
 } from '../shared/types';
 import { startHookServer, type HookServer } from './hook-server';
 import { registerWhipHotkey, unregisterHotkeys } from './hotkey';
+import { RecentMap } from './recent';
 import { Store, resolvePort } from './store';
 import { AppTray } from './tray';
 import { OverlayWindow } from './window';
@@ -47,7 +47,7 @@ async function main(): Promise<void> {
   const store = new Store(join(app.getPath('userData'), 'config.json'));
   const overlay = new OverlayWindow(store, () => refreshTray());
   const { win } = overlay;
-  const lastEvents = new Map<Agent, OverlayEvent>();
+  const lastEvents = new RecentMap<OverlayEvent>();
   let hookStatus = 'Hooks: starting...';
   let hookServer: HookServer | null = null;
   let lastWhip = 0;
@@ -55,8 +55,10 @@ async function main(): Promise<void> {
   const broadcast = (event: OverlayEvent): void => {
     // A whip is momentary, so it never replaces the state a reload should restore.
     if (event.state !== 'whip') {
-      lastEvents.delete(event.agent);
-      lastEvents.set(event.agent, event);
+      const key = `${event.agent}/${event.session}`;
+      const lasting = event.state === 'working' || (event.state === 'idle' && event.label);
+      if (lasting) lastEvents.set(key, event);
+      else lastEvents.delete(key);
     }
     if (!win.isDestroyed()) win.webContents.send(IPC.event, event);
   };
@@ -67,7 +69,7 @@ async function main(): Promise<void> {
     if (now - lastWhip < MIN_WHIP_INTERVAL_MS) return;
     lastWhip = now;
     if (!overlay.visible) overlay.show();
-    broadcast({ agent: 'claude', state: 'whip' });
+    broadcast({ agent: 'claude', session: '', state: 'whip' });
   };
 
   const toggleMute = (): void => {

@@ -6,7 +6,7 @@ import type { Agent } from '../src/shared/types';
 /** "state" or "state:label", or null when the overlay should not change. */
 function show(agent: Agent, payload: object | string, event?: string): string | null {
   const body = typeof payload === 'string' ? payload : JSON.stringify(payload);
-  const result = new AgentHooks().read(agent, event, body);
+  const [result] = new AgentHooks().read(agent, event, body);
   if (!result) return null;
   assert.equal(result.agent, agent);
   return result.label ? `${result.state}:${result.label}` : result.state;
@@ -27,6 +27,63 @@ test('codex', () => {
   assert.equal(hook('Interrupt'), 'idle');
   assert.equal(hook('SessionEnd', { reason: 'other' }), 'idle');
   assert.equal(hook('PreCompact'), null);
+});
+
+test('claude', () => {
+  const hook = (hook_event_name: string, rest = {}): string | null =>
+    show('claude', { hook_event_name, session_id: 's', ...rest });
+  assert.equal(hook('PreToolUse', { tool_name: 'Edit' }), 'working:Editing...');
+  assert.equal(hook('PreToolUse', { tool_name: 'Bash' }), 'working:Running...');
+  assert.equal(hook('PreToolUse', { tool_name: 'BashOutput' }), 'working:Thinking...');
+  assert.equal(hook('PreToolUse', { tool_name: 'AskUserQuestion' }), 'idle:Need input!');
+  assert.equal(hook('PermissionRequest', { tool_name: 'Bash' }), 'idle:Need input!');
+  assert.equal(hook('PostToolUse', { tool_response: {} }), 'working:Thinking...');
+  assert.equal(hook('PostToolUseFailure', { error: 'boom' }), 'error');
+  const notify = (notification_type: string): string | null =>
+    hook('Notification', { notification_type });
+  assert.equal(notify('elicitation_dialog'), 'idle:Need input!');
+  assert.equal(notify('idle_prompt'), 'idle');
+  assert.equal(notify('auth_success'), null);
+  assert.equal(hook('Stop', { stop_hook_active: false }), 'done');
+  assert.equal(hook('SubagentStop', { agent_id: 'x' }), 'idle');
+  assert.equal(hook('SessionEnd', { reason: 'other' }), 'idle');
+});
+
+test('sessions and subagents are told apart', () => {
+  const session = (agent: Agent, payload: object): string | undefined =>
+    new AgentHooks().read(agent, 'Stop', JSON.stringify(payload))[0]?.session;
+  assert.equal(session('claude', { session_id: 'a' }), 'a');
+  assert.equal(session('claude', { session_id: 'a', agent_id: 'b' }), 'a/b');
+  assert.equal(session('codex', { session_id: 'c' }), 'c');
+  assert.equal(session('grok', { sessionId: 'd' }), 'd');
+  assert.equal(session('antigravity', { conversationId: 'e' }), 'e');
+  assert.equal(session('claude', { session_id: 5 }), '');
+});
+
+test('a question stays open while other tools of the turn finish', () => {
+  const hooks = new AgentHooks();
+  const send = (hook_event_name: string, tool_name: string, now: number): string | undefined =>
+    hooks.read('claude', undefined, JSON.stringify({ hook_event_name, tool_name }), now)[0]?.label;
+  assert.equal(send('PermissionRequest', 'Bash', 1000), 'Need input!');
+  assert.equal(send('PostToolUse', 'Read', 5000), undefined);
+  assert.equal(send('PostToolUse', 'Bash', 6000), 'Thinking...');
+  // A question from an MCP server does not say which tool asked.
+  const ask = { hook_event_name: 'Notification', notification_type: 'elicitation_dialog' };
+  assert.equal(hooks.read('claude', undefined, JSON.stringify(ask), 7000).length, 1);
+  assert.equal(send('PostToolUse', 'mcp__x__y', 9000), 'Thinking...');
+});
+
+test('closing a session also clears the subagents it cut off', () => {
+  const hooks = new AgentHooks();
+  const send = (hook_event_name: string, session_id: string, agent_id?: string): string[] =>
+    hooks
+      .read('claude', undefined, JSON.stringify({ hook_event_name, session_id, agent_id }))
+      .map(({ session, state }) => `${session}:${state}`);
+  send('PreToolUse', 'a', 'helper');
+  send('PreToolUse', 'ab', 'helper');
+  assert.deepEqual(send('Stop', 'a'), ['a:done']);
+  assert.deepEqual(send('SessionEnd', 'a'), ['a/helper:idle']);
+  assert.deepEqual(send('SessionEnd', 'ab'), ['ab:idle', 'ab/helper:idle']);
 });
 
 test('grok sends both spellings of the event name', () => {
@@ -67,7 +124,7 @@ test('antigravity takes the event from the URL', () => {
 test('an approval request is not hidden by a late tool start', () => {
   const hooks = new AgentHooks();
   const send = (hook_event_name: string, now: number): string | undefined =>
-    hooks.read('codex', undefined, JSON.stringify({ hook_event_name, tool_name: 'Bash' }), now)
+    hooks.read('codex', undefined, JSON.stringify({ hook_event_name, tool_name: 'Bash' }), now)[0]
       ?.label;
   assert.equal(send('PermissionRequest', 1000), 'Need input!');
   assert.equal(send('PreToolUse', 1100), undefined);
@@ -78,7 +135,7 @@ test('an approval request is not hidden by a late tool start', () => {
 test('a late tool report does not undo a finished turn', () => {
   const hooks = new AgentHooks();
   const send = (hook_event_name: string, now: number): string | undefined =>
-    hooks.read('codex', undefined, JSON.stringify({ hook_event_name }), now)?.state;
+    hooks.read('codex', undefined, JSON.stringify({ hook_event_name }), now)[0]?.state;
   assert.equal(send('Stop', 1000), 'done');
   assert.equal(send('PostToolUse', 1100), undefined);
   assert.equal(send('UserPromptSubmit', 1200), 'working');
@@ -88,7 +145,7 @@ test('a late tool report does not undo a finished turn', () => {
 test('closing the session does not cut a celebration short', () => {
   const hooks = new AgentHooks();
   const send = (hook_event_name: string): string | undefined =>
-    hooks.read('codex', undefined, JSON.stringify({ hook_event_name }))?.state;
+    hooks.read('codex', undefined, JSON.stringify({ hook_event_name }))[0]?.state;
   assert.equal(send('Stop'), 'done');
   assert.equal(send('SessionEnd'), undefined);
   assert.equal(send('UserPromptSubmit'), 'working');
@@ -102,4 +159,8 @@ test('odd payloads never throw', () => {
   assert.equal(show('antigravity', '', 'Stop'), 'done');
   assert.equal(show('antigravity', { toolCall: null }, 'PreToolUse'), 'working:Thinking...');
   assert.equal(show('claude', { hook_event_name: 7 }), null);
+  // Sessions that never say goodbye must not pile up.
+  const hooks = new AgentHooks();
+  for (let i = 0; i < 1000; i++) hooks.read('claude', 'PreToolUse', `{"session_id":"${i}"}`);
+  assert.equal(hooks.read('claude', 'SessionEnd', '{"session_id":"999"}').length, 1);
 });

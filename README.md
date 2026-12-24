@@ -59,15 +59,17 @@ There is one bot. It changes colour and name plate to match the agent it is acti
 On Windows, `~` is `%USERPROFILE%`. If the target file already exists, merge the entries instead of
 replacing it.
 
-When several agents run at once, the bot shows whichever needs you first, then whichever is working;
-two busy agents take turns. One that finishes meanwhile gets confetti in its own colour.
+Every session is followed separately, and so are Claude Code's subagents. The bot shows whichever needs
+you first, then whichever is working; two busy sessions take turns. One that finishes meanwhile gets
+confetti in its agent's colour. `Need input!` stays until the tool you approved has finished, because
+agents do not report the approval itself.
 
-The Codex, Grok and Antigravity hooks pass their hook data to the overlay on your machine, which reads
-only the event name, tool name and error flags and does not store or log the rest. The Claude Code hooks
-send just a state. If the overlay is closed, none of them do anything.
+The hooks pass their hook data, which includes commands and file contents, to the overlay on your
+machine. It reads only the event name, tool name, session id and error flags, and does not store or log
+the rest. If the overlay is closed, the hooks do nothing.
 
-The Codex file has been run with Codex CLI 0.180 on macOS. The Grok and Antigravity files follow their
-published hook formats but have not been tried in those apps yet.
+The Claude Code and Codex files have been run with Claude Code 2.1.355 and Codex CLI 0.180 on macOS. The
+Grok and Antigravity files follow their published hook formats but have not been tried in those apps yet.
 
 ### Claude Code
 
@@ -75,23 +77,28 @@ Merge the `hooks` block from [`claude-hooks-snippet.json`](claude-hooks-snippet.
 `~/.claude/settings.json` (`%USERPROFILE%\.claude\settings.json` on Windows). If you already have
 hooks for the same events, add these entries to the existing lists instead of replacing them.
 
-| Hook                 | Overlay                                                       |
-| -------------------- | ------------------------------------------------------------- |
-| `PreToolUse`         | Types: `Editing...`, `Running...` or `Thinking...`, by tool    |
-| `PostToolUse`        | Types: `Thinking...`                                          |
-| `PostToolUseFailure` | Smokes for a few seconds, then carries on                     |
-| `Stop`               | Celebrates                                                    |
-| `Notification`       | Waits with `Need input!` when Claude needs you, else rests    |
+If you installed the hooks from an earlier version, which called `/event`, replace them: those cannot
+tell sessions apart.
 
-The hooks run in the background (`"async": true`) with a 1-second limit and ignore failures, so
-they do not slow Claude Code down or block it when the overlay is closed. Grok also runs the hooks in
+| Hook                         | Overlay                                                     |
+| ---------------------------- | ----------------------------------------------------------- |
+| `PreToolUse`                 | Types: `Editing...`, `Running...` or `Thinking...`, by tool |
+| `PostToolUse`                | Types: `Thinking...`                                        |
+| `PostToolUseFailure`         | Smokes for a few seconds, then carries on                   |
+| `PermissionRequest`          | Waits with `Need input!`                                    |
+| `Notification`               | Waits with `Need input!` for an MCP question, else rests    |
+| `Stop`                       | Celebrates                                                  |
+| `SubagentStop`, `SessionEnd` | Stops following that subagent or session                    |
+
+The hooks run in the background (`"async": true`, except `SessionEnd`) with a 1-second limit and ignore
+failures, so they do not slow Claude Code down or block it when the overlay is closed. Grok also runs the hooks in
 `~/.claude/settings.json`; the check for `GROK_HOOK_EVENT` stops it from being shown as Claude.
 
 On Windows these commands need Git Bash, which Claude Code uses when Git for Windows is installed.
-Without it, use this form for each `command`, changing the JSON to match:
+Without it, use this for every `command` (not tried yet):
 
 ```powershell
-try { Invoke-RestMethod -Method Post -Uri http://127.0.0.1:4789/event -Body '{"state":"done"}' -TimeoutSec 1 | Out-Null } catch {}
+try { Invoke-RestMethod -Method Post -Uri http://127.0.0.1:4789/hook/claude -Body ([Console]::In.ReadToEnd()) -TimeoutSec 1 | Out-Null } catch {}
 ```
 
 ### Codex
@@ -124,7 +131,7 @@ curl -d '{"state":"working","label":"Refactoring..."}' http://127.0.0.1:4789/eve
 
 `state` is `idle`, `working`, `done`, `error` or `whip`. `label` is optional text for the speech
 bubble, cut to 20 characters. `done` and `error` clear by themselves after a few seconds. These events
-are shown as Claude.
+are shown as one extra Claude session.
 
 `POST /hook/<tool>` takes the raw hook JSON of `claude`, `codex`, `grok` or `antigravity` and always
 answers `{}`. If the JSON does not name its event, add it: `/hook/antigravity/Stop`.

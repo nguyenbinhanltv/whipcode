@@ -216,7 +216,7 @@ async function start(): Promise<void> {
     wake();
   };
   [...lastEvents, ...early].forEach(deliver);
-  wireMouse(ctx, () => deliver({ agent: 'claude', state: 'whip' }));
+  wireMouse(ctx, () => deliver({ agent: 'claude', session: '', state: 'whip' }));
 }
 
 start().catch((error: unknown) => console.error('[renderer] startup failed:', error));

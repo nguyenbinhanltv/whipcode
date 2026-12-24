@@ -1,4 +1,4 @@
-import { AGENTS, type Agent, type WhipperState } from '../shared/types';
+import type { Agent, OverlayEvent, WhipperState } from '../shared/types';
 
 export type BaseState = Exclude<WhipperState, 'whip'>;
 
@@ -21,39 +21,43 @@ const DONE_FOR = 5;
 const ERROR_FOR = 4;
 /** Give up on `working` when no hook has reported in for this long. */
 const WORKING_STALE_AFTER = 15 * 60;
-/** An unanswered question stops outranking agents that are still working. */
+/** An unanswered question stops outranking sessions that are still working. */
 const WAITING_URGENT_FOR = 2 * 60;
-/** Two busy agents take turns no faster than this, so the bot does not flicker. */
+/** A question this old most likely belongs to a session that was closed. */
+const WAITING_STALE_AFTER = 60 * 60;
+/** Two busy sessions take turns no faster than this, so the bot does not flicker. */
 const HOLD = 4;
 
-/** Tracks every agent separately and picks the one the bot should act out. */
+const blank = (agent: Agent): Slot => ({
+  agent,
+  state: 'idle',
+  label: null,
+  age: 0,
+  afterError: 'idle',
+  seq: 0,
+});
+
+/** Tracks every session separately and picks the one the bot should act out. */
 export class AgentBoard {
-  private readonly slots: Record<Agent, Slot>;
-  private shown: Agent = 'claude';
+  /** Sessions with something to show. Resting ones are dropped, except the one on screen. */
+  private readonly slots = new Map<string, Slot>();
+  private shown = blank('claude');
   private shownFor = 0;
   private seq = 0;
 
-  constructor() {
-    const blank = (agent: Agent): Slot => ({
-      agent,
-      state: 'idle',
-      label: null,
-      age: 0,
-      afterError: 'idle',
-      seq: 0,
-    });
-    this.slots = Object.fromEntries(AGENTS.map((agent) => [agent, blank(agent)])) as Record<
-      Agent,
-      Slot
-    >;
-  }
-
   get current(): AgentStatus {
-    return this.slots[this.shown];
+    return this.shown;
   }
 
-  report(agent: Agent, state: BaseState, label: string | null): void {
-    const slot = this.slots[agent];
+  /** Records a session's new state and returns whether that session is on screen. */
+  report(
+    { agent, session }: Pick<OverlayEvent, 'agent' | 'session'>,
+    state: BaseState,
+    label: string | null,
+  ): boolean {
+    const key = `${agent}/${session}`;
+    const slot = this.slots.get(key) ?? blank(agent);
+    this.slots.set(key, slot);
     if (state === 'error' && slot.state !== 'error') {
       slot.afterError = slot.state === 'working' ? 'working' : 'idle';
     }
@@ -61,15 +65,19 @@ export class AgentBoard {
     this.seq += 1;
     slot.seq = this.seq;
     this.choose();
+    return slot === this.shown;
   }
 
   update(dt: number): void {
     this.shownFor += dt;
-    for (const slot of Object.values(this.slots)) {
-      slot.age += dt;
+    this.shown.age += dt;
+    for (const slot of this.slots.values()) {
+      if (slot !== this.shown) slot.age += dt;
       if (slot.state === 'done' && slot.age > DONE_FOR) this.set(slot, 'idle', null);
       else if (slot.state === 'error' && slot.age > ERROR_FOR) this.set(slot, slot.afterError, null);
       else if (slot.state === 'working' && slot.age > WORKING_STALE_AFTER) {
+        this.set(slot, 'idle', null);
+      } else if (slot.label !== null && slot.state === 'idle' && slot.age > WAITING_STALE_AFTER) {
         this.set(slot, 'idle', null);
       }
     }
@@ -83,17 +91,20 @@ export class AgentBoard {
   }
 
   private choose(): void {
-    const shown = this.slots[this.shown];
-    const best = Object.values(this.slots).reduce((a, b) =>
-      rank(b) > rank(a) || (rank(b) === rank(a) && b.seq > a.seq) ? b : a,
-    );
-    if (best === shown) return;
+    let best = this.shown;
+    for (const slot of this.slots.values()) {
+      const lead = rank(slot) - rank(best);
+      if (lead > 0 || (lead === 0 && slot.seq > best.seq)) best = slot;
+    }
     // When everyone rests, stay with whoever was active last.
-    const better = rank(best) > rank(shown);
-    const turn = rank(best) === rank(shown) && rank(best) > 0 && this.shownFor >= HOLD;
-    if (better || turn) {
-      this.shown = best.agent;
+    const better = rank(best) > rank(this.shown);
+    const turn = rank(best) === rank(this.shown) && rank(best) > 0 && this.shownFor >= HOLD;
+    if (best !== this.shown && (better || turn)) {
+      this.shown = best;
       this.shownFor = 0;
+    }
+    for (const [key, slot] of this.slots) {
+      if (rank(slot) === 0 && slot !== this.shown) this.slots.delete(key);
     }
   }
 }

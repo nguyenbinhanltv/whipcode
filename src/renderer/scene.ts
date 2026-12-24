@@ -22,7 +22,8 @@ interface Point {
   x: number;
   y: number;
 }
-type Curve = readonly [Point, Point, Point, Point];
+/** Points the lash passes through, from the hand to the tip. */
+type Lash = readonly Point[];
 
 const INK = '#1d1a26';
 const GROUND = 96;
@@ -100,7 +101,7 @@ export class Scene {
 
   handle(event: OverlayEvent): void {
     if (event.state === 'whip') this.whip();
-    else this.enter(event.agent, event.state, event.label ?? null);
+    else this.enter(event, event.state);
   }
 
   whip(): void {
@@ -119,15 +120,14 @@ export class Scene {
     this.sfx.swoosh(this.windup + SWING);
   }
 
-  private enter(agent: Agent, state: BaseState, label: string | null): void {
-    this.board.report(agent, state, label);
+  private enter(event: OverlayEvent, state: BaseState): void {
+    const shown = this.board.report(event, state, event.label ?? null);
     this.particles.clearSnores();
     this.followBoard();
-    const shown = this.agent === agent;
     if (state === 'done') {
       this.sfx.done();
       // Someone else is still busy: celebrate in the finisher's colours without a costume change.
-      const { body, light } = BOT_COLORS[agent];
+      const { body, light } = BOT_COLORS[event.agent];
       if (shown) this.particles.confetti(BOT_X, 46, 45);
       else this.particles.confetti(BOT_X, 46, 24, [body, light, '#ffffff']);
     } else if (state === 'error' && shown) {
@@ -292,8 +292,8 @@ export class Scene {
     }
 
     const lash = this.lashCurve();
-    // While wound up, the lash hangs behind the dev's head.
-    const lashBehind = this.whipTime !== null && this.whipTime < this.windup;
+    // The lash stays behind the dev's head until it has swung past it.
+    const lashBehind = this.whipTime !== null && this.whipTime < this.windup + SWING / 2;
     this.drawShadows(ctx);
     if (lashBehind) drawLash(ctx, lash);
     this.dev.draw(ctx, this.devAnimation, this.time, DEV_POS.x, DEV_POS.y);
@@ -314,29 +314,32 @@ export class Scene {
     return this.whipTime <= this.windup + SWING + CRACK_HOLD ? 'crack' : 'recover';
   }
 
-  /** The lash is a Bezier curve whose control points ease between key poses. */
-  private lashCurve(): Curve {
-    const [, a, b, c] = this.lashShape();
+  private lashCurve(): Lash {
     // The dev's hand snaps between frames, so the lash has to start where the hand is now.
-    const [hand] = lashPose(this.devAnimation, [0, 0], [0, 0], [0, 0]);
-    return [hand, a, b, c];
+    const anchor = WHIP_ANCHORS[this.devAnimation];
+    return [{ x: DEV_POS.x + anchor.x, y: DEV_POS.y + anchor.y }, ...this.lashShape()];
   }
 
-  private lashShape(): Curve {
+  /** Everything after the hand, easing between key poses given in scene pixels. */
+  private lashShape(): Lash {
     const sway = Math.sin(this.time * 1.8);
-    const rest = lashPose('idle', [2, 11], [16, 12], [21 + sway, 5]);
+    // Trails along the floor and ends in a loose coil.
+    const rest = pose([47, 93], [59, 95], [72, 94], [83, 91], [81, 84 + sway * 0.5], [73 + sway, 87]);
     if (this.whipTime === null) return rest;
 
-    const back = lashPose('windup', [-14, -22], [-40, -14], [-42, 22]);
-    const over = lashPose('crack', [-8, -40], [26, -48], [36, -20]);
+    const back = pose([39, 29], [25, 21], [9, 24], [2, 38], [5, 54], [1, 68]);
+    const over = pose([60, 52], [59, 32], [72, 18], [92, 17], [108, 28], [112, 44]);
     const ripple = Math.sin(this.whipTime * 70) * 3;
-    const out = lashPose(
-      'crack',
-      [14, -7 + ripple],
-      [28, 5 - ripple],
-      [STRIKE.x - DEV_POS.x - WHIP_ANCHORS.crack.x, STRIKE.y - DEV_POS.y - WHIP_ANCHORS.crack.y],
+    // Longer than the gap, so it wraps past the bot instead of just touching it.
+    const out = pose(
+      [73, 68 + ripple],
+      [87, 69 - ripple],
+      [STRIKE.x, 71],
+      [118, 74],
+      [137, 73 + ripple / 2],
+      [151, 63 - ripple],
     );
-    const fall = lashPose('recover', [12, 2], [22, 15], [36, 11]);
+    const fall = pose([64, 91], [77, 94], [89, 90], [102, 94], [115, 91], [127, 94]);
 
     let t = this.whipTime;
     if (t < this.windup) return mix(rest, back, easeOut(t / this.windup));
@@ -454,48 +457,57 @@ export class Scene {
 
 // -- Whip geometry ------------------------------------------------------------
 
-type Offset = readonly [number, number];
-
-/** A curve that starts at the hand for `animation`; the rest are offsets from it. */
-function lashPose(animation: DevAnimation, a: Offset, b: Offset, c: Offset): Curve {
-  const anchor = WHIP_ANCHORS[animation];
-  const x = DEV_POS.x + anchor.x;
-  const y = DEV_POS.y + anchor.y;
-  const at = ([dx, dy]: Offset): Point => ({ x: x + dx, y: y + dy });
-  return [{ x, y }, at(a), at(b), at(c)];
-}
+const pose = (...points: readonly (readonly [number, number])[]): Lash =>
+  points.map(([x, y]) => ({ x, y }));
 
 const easeOut = (t: number): number => 1 - (1 - t) ** 2;
 
-function mix(from: Curve, to: Curve, t: number): Curve {
-  const lerp = (i: 0 | 1 | 2 | 3): Point => ({
-    x: from[i].x + (to[i].x - from[i].x) * t,
-    y: from[i].y + (to[i].y - from[i].y) * t,
+function mix(from: Lash, to: Lash, t: number): Lash {
+  return from.map((a, i) => {
+    const b = to[i] ?? a;
+    return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
   });
-  return [lerp(0), lerp(1), lerp(2), lerp(3)];
 }
 
-function drawLash(ctx: CanvasRenderingContext2D, [a, b, c, d]: Curve): void {
-  const steps = 72;
-  const points: Point[] = [];
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps;
-    const u = 1 - t;
-    points.push({
-      x: Math.round(u ** 3 * a.x + 3 * u * u * t * b.x + 3 * u * t * t * c.x + t ** 3 * d.x),
-      y: Math.round(u ** 3 * a.y + 3 * u * u * t * b.y + 3 * u * t * t * c.y + t ** 3 * d.y),
-    });
+/** The pixels of a smooth (Catmull-Rom) curve through `lash`, in order and without repeats. */
+function tracePixels(lash: Lash): Point[] {
+  const pixels: Point[] = [];
+  const steps = 32;
+  for (let i = 0; i + 1 < lash.length; i++) {
+    const b = lash[i] as Point;
+    const c = lash[i + 1] as Point;
+    const a = lash[i - 1] ?? b;
+    const d = lash[i + 2] ?? c;
+    const at = (axis: 'x' | 'y', t: number): number =>
+      Math.round(
+        b[axis] +
+          (t * (c[axis] - a[axis]) +
+            t * t * (2 * a[axis] - 5 * b[axis] + 4 * c[axis] - d[axis]) +
+            t ** 3 * (3 * b[axis] - a[axis] - 3 * c[axis] + d[axis])) /
+            2,
+      );
+    for (let step = 0; step <= steps; step++) {
+      const x = at('x', step / steps);
+      const y = at('y', step / steps);
+      const last = pixels.at(-1);
+      if (!last || last.x !== x || last.y !== y) pixels.push({ x, y });
+    }
   }
-  const thick = steps * 0.45;
+  return pixels;
+}
+
+function drawLash(ctx: CanvasRenderingContext2D, lash: Lash): void {
+  const pixels = tracePixels(lash);
+  const thick = pixels.length * 0.4;
   ctx.fillStyle = INK;
-  points.forEach(({ x, y }, i) => {
+  pixels.forEach(({ x, y }, i) => {
     const size = i < thick ? 2 : 1;
     ctx.fillRect(x - 1, y, size + 2, size);
     ctx.fillRect(x, y - 1, size, size + 2);
   });
-  points.forEach(({ x, y }, i) => {
+  pixels.forEach(({ x, y }, i) => {
     const size = i < thick ? 2 : 1;
-    ctx.fillStyle = i > steps - 5 ? '#f2d7a8' : i % 8 < 4 ? '#a86c38' : '#8a5529';
+    ctx.fillStyle = i > pixels.length - 5 ? '#f2d7a8' : i % 6 < 3 ? '#a86c38' : '#8a5529';
     ctx.fillRect(x, y, size, size);
   });
 }
