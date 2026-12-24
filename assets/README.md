@@ -5,7 +5,8 @@ with a transparent background here, or in the `assets` folder of the app's data 
 wins, and works with an installed app). Then restart the app.
 
 A sheet with the wrong size is ignored and the built-in art is used. Rows run top to bottom,
-frames left to right; leave unused cells empty.
+frames left to right; leave unused cells empty. Your own sheets are used as they are, without seasonal
+outfits.
 
 ## `dev-sheet.png`: 256 x 240, cells 64 x 60
 
@@ -16,7 +17,7 @@ frames left to right; leave unused cells empty.
 | 2   | crack     | 2      |
 | 3   | recover   | 2      |
 
-Feet stand on y = 57. The app draws the lash itself, starting at the hand. Put the end of the
+Feet stand on y = 57. The app draws the lash, or the other weapons, itself, starting at the hand. Put the end of the
 whip handle at these cell positions: idle (42, 47), windup (45, 4), crack (61, 33),
 recover (57, 43).
 

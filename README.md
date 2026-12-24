@@ -1,13 +1,30 @@
 # claude-whipper
 
+![A dev whips a robot, which types faster, asks a question and celebrates](docs/demo.gif)
+
 A tiny pixel-art overlay for your desktop. At the left edge of the screen, a dev in a `DEADLINE`
 headband with a very long whip. At the right edge, a bot typing for its life. They stand at the
-bottom of the screen, stay out of the way of your clicks, and can follow what Claude Code, Codex, Grok Build and Antigravity are doing.
+bottom of the screen, stay out of the way of your clicks, and show what Claude Code, Codex, Grok Build
+and Antigravity are doing: which project, for how long, and whether one is waiting for you.
 
 **It is visual only.** Cracking the whip plays an animation and some sounds. The app never sends
 `Ctrl+C`, keystrokes or signals to your terminal or any other program.
 
-## Run it
+## Install it
+
+Download the installer from the [latest release](https://github.com/nguyenbinhanltv/whipcode/releases/latest):
+the `.dmg` for a Mac with Apple silicon, the `.exe` for Windows if the release has one.
+
+The app is not signed with a paid developer certificate, so the system stops the first launch:
+
+- **macOS:** drag the app to Applications and open it once. When macOS refuses, go to **System Settings >
+  Privacy & Security** and choose **Open Anyway**.
+- **Windows:** choose **More info > Run anyway**.
+
+Then pick **Connect Agents** in the menu bar or system tray, and turn on **Open at Login** there if you
+like.
+
+## Run it from source
 
 You need [Node.js](https://nodejs.org) 22.12 or newer and [pnpm](https://pnpm.io/installation).
 The commands are the same on macOS and Windows (PowerShell, cmd or Git Bash):
@@ -29,22 +46,38 @@ app whenever you change a file.
 | `pnpm smoke`     | Launch the build with a throwaway profile and check that it works     |
 | `pnpm dist`      | Build an installer into `release/` (`.dmg` on macOS, `.exe` on Windows) |
 
-Run `pnpm dist` on the system you are building for. The installers are not code-signed, so the
-first launch needs approval: on macOS, **System Settings > Privacy & Security > Open Anyway**; on
-Windows, **More info > Run anyway**.
+Run `pnpm dist` on the system you are building for.
 
 ## Use it
 
 - **Whip:** press `Cmd+Shift+W` (macOS) or `Ctrl+Shift+W` (Windows) anywhere, or click a character.
   The shortcut is global, so other apps do not receive it while claude-whipper is running.
 - **Combo:** keep whipping. The counter resets after 4 seconds; 5 in a row is `OVERCLOCKED!`.
+- **Coffee:** whip too much in a short time and the bot goes on strike. Right-click it, or use the cup in
+  the toolbar, to make up. Otherwise it calms down after two minutes. A strike is only for show: your
+  agents keep working.
 - **Move, mute or hide:** hover a character to show the toolbar. Drag the dotted handle up or
   down, or onto another display. The position is remembered.
-- **Sound:** the characters talk in beeps when you whip, when an agent finishes and when one needs
-  you. Lines keep a few seconds apart, and sessions that finish together share one. The tray menu has
-  the volume, `Beep Voices`, and `Typing Sound` (off by default). Muting or hiding silences everything.
-- **Everything else** is in the menu bar (macOS) or system tray (Windows): show or hide, whip, sound,
-  always on top, reset position, quit.
+- **Several sessions at once:** a small cabinet next to the desk has one light per session, in its agent's
+  colour. A light blinks when that session needs you. Hover the bot to see them all by name.
+- **Questions you missed:** you hear a chime again after 1 and 5 minutes. While the overlay is hidden, you
+  get a system notification instead.
+- **The calendar:** a desk lamp at night, hats around Christmas, and áo dài for Tết.
+
+The menu bar (macOS) or system tray (Windows) has the rest:
+
+| Menu            | What is in it                                                                      |
+| --------------- | ---------------------------------------------------------------------------------- |
+| Weapon          | Whip, feather, keyboard or fish                                                    |
+| Sound           | Volume, beep voices, typing sound (off by default) and quiet hours                 |
+| Look            | Size, opacity, always on top, hide from screen recording, reset position           |
+| Shortcut        | Another key combination, or none                                                   |
+| Connect Agents  | Adds or removes the hooks, see below                                               |
+| Stats           | Whips, coffees and achievements, kept on this computer only                        |
+| Open at Login   | Only in the installed app                                                          |
+
+`Hide from Screen Recording` asks the system to leave the overlay out of screen sharing. Recent macOS
+versions may ignore that, so check it before you count on it.
 
 Empty areas of the overlay let clicks through to whatever is underneath.
 
@@ -52,15 +85,19 @@ Empty areas of the overlay let clicks through to whatever is underneath.
 
 There is one bot. It changes colour and name plate to match the agent it is acting out:
 
-| Agent       | Colour | Hook file                                                    | Goes into                          |
-| ----------- | ------ | ------------------------------------------------------------ | ---------------------------------- |
-| Claude Code | Orange | [`claude-hooks-snippet.json`](claude-hooks-snippet.json)     | `~/.claude/settings.json`          |
-| Codex       | Green  | [`hooks/codex.json`](hooks/codex.json)                       | `~/.codex/hooks.json`              |
-| Grok Build  | Grey   | [`hooks/grok.json`](hooks/grok.json)                         | `~/.grok/hooks/claude-whipper.json` |
-| Antigravity | Blue   | [`hooks/antigravity.json`](hooks/antigravity.json)           | `~/.gemini/config/hooks.json`      |
+| Agent       | Colour | Goes into                           | Hook file                                                |
+| ----------- | ------ | ----------------------------------- | -------------------------------------------------------- |
+| Claude Code | Orange | `~/.claude/settings.json`           | [`claude-hooks-snippet.json`](claude-hooks-snippet.json) |
+| Codex       | Green  | `~/.codex/hooks.json`               | [`hooks/codex.json`](hooks/codex.json)                   |
+| Grok Build  | Grey   | `~/.grok/hooks/claude-whipper.json` | [`hooks/grok.json`](hooks/grok.json)                     |
+| Antigravity | Blue   | `~/.gemini/config/hooks.json`       | [`hooks/antigravity.json`](hooks/antigravity.json)       |
 
-On Windows, `~` is `%USERPROFILE%`. If the target file already exists, merge the entries instead of
-replacing it.
+**From the menu:** choose **Connect Agents** and pick one. The app shows which file it will change, saves a
+copy next to it, and adds its own entries without touching yours. Pick it again to remove them. A file that
+is not valid JSON is left alone.
+
+**By hand:** merge the hook file into the target. If you already have hooks for the same events, add these
+entries to the existing lists instead of replacing them. On Windows, `~` is `%USERPROFILE%`.
 
 Every session is followed separately, and so are Claude Code's subagents. The bot shows whichever needs
 you first, then whichever is working; two busy sessions take turns. One that finishes meanwhile gets
@@ -68,29 +105,27 @@ confetti in its agent's colour. `Need input!` stays until the tool you approved 
 agents do not report the approval itself.
 
 The hooks pass their hook data, which includes commands and file contents, to the overlay on your
-machine. It reads only the event name, tool name, session id and error flags, and does not store or log
-the rest. If the overlay is closed, the hooks do nothing.
+machine. It reads only the names of the event, the tool and the working folder, the session id and
+status flags, and does not store or log the rest. If the overlay is closed, the hooks do nothing.
 
 The Claude Code and Codex files have been run with Claude Code 2.1.355 and Codex CLI 0.180 on macOS. The
 Grok and Antigravity files follow their published hook formats but have not been tried in those apps yet.
 
 ### Claude Code
 
-Merge the `hooks` block from [`claude-hooks-snippet.json`](claude-hooks-snippet.json) into
-`~/.claude/settings.json` (`%USERPROFILE%\.claude\settings.json` on Windows). If you already have
-hooks for the same events, add these entries to the existing lists instead of replacing them.
-
-If you installed the hooks from an earlier version, which called `/event`, replace them: those cannot
-tell sessions apart.
+If the menu says `update...`, the hooks are from an earlier version or another port. Pick it to replace them.
 
 | Hook                         | Overlay                                                     |
 | ---------------------------- | ----------------------------------------------------------- |
-| `PreToolUse`                 | Types: `Editing...`, `Running...` or `Thinking...`, by tool |
+| `UserPromptSubmit`           | Starts the clock: `Thinking...`                             |
+| `PreToolUse`                 | `Editing...`, `Running...`, `Reading...` with a magnifier, `Browsing...` with a globe, or `Thinking...`, by tool |
 | `PostToolUse`                | Types: `Thinking...`                                        |
+| `PreCompact`, `PostCompact`  | `Compacting...`, then carries on                            |
 | `PostToolUseFailure`         | Smokes for a few seconds, then carries on                   |
+| `StopFailure`                | Smokes: the turn ended with an API error                    |
 | `PermissionRequest`          | Waits with `Need input!`                                    |
 | `Notification`               | Waits with `Need input!` for an MCP question, else rests    |
-| `Stop`                       | Celebrates                                                  |
+| `Stop`                       | Celebrates, with the time it took                           |
 | `SubagentStop`, `SessionEnd` | Stops following that subagent or session                    |
 
 The hooks run in the background (`"async": true`, except `SessionEnd`) with a 1-second limit and ignore
@@ -146,19 +181,40 @@ Settings live in `config.json`, created on first launch:
 - macOS: `~/Library/Application Support/claude-whipper/config.json`
 - Windows: `%APPDATA%\claude-whipper\config.json`
 
-To change the port, edit `port` there and restart, or set `CLAUDE_WHIPPER_PORT`, which wins. Change
-the URLs in your hooks to match. If the port is taken, the overlay still runs and the tray menu says
-that hooks are off.
+**Edit Settings File...** in the menu opens it. Quit the app before you save your changes, because it
+writes the file too, then start it again. A value it does not understand counts as the default.
+
+| Key               | Values                                                                                |
+| ----------------- | ------------------------------------------------------------------------------------- |
+| `port`            | The hook server's port. `CLAUDE_WHIPPER_PORT` wins over it.                           |
+| `hotkey`          | An [Electron accelerator](https://www.electronjs.org/docs/latest/tutorial/keyboard-shortcuts), such as `CommandOrControl+Alt+K`, or `""` for none |
+| `quietHours`      | `{ "from": "22:00", "to": "07:00" }`, or `null`                                       |
+| `opacity`         | 20 to 100                                                                             |
+| `size`            | `small`, `medium` or `large`                                                          |
+| `weapon`          | `whip`, `feather`, `keyboard` or `fish`                                               |
+| `volume`          | `low`, `medium` or `high`                                                             |
+| `muted`, `voice`, `typing`, `alwaysOnTop`, `hideFromCapture` | `true` or `false`                          |
+
+After changing the port, pick **Connect Agents** again so that your hooks use the new one. If the port is
+taken, the overlay still runs and the menu says that hooks are off.
+
+The app goes online only when you choose **Check for Updates...**, which asks GitHub for the latest version.
+It does not download or install anything by itself.
 
 To use your own characters, see [`assets/README.md`](assets/README.md).
 
 ## Code map
 
-- `src/main/`: window, tray, hotkey, hook server, settings; `agent-hooks.ts` translates each agent's hooks
+- `src/main/`: window, tray, hotkey, hook server and settings. `agent-hooks.ts` translates each agent's
+  hooks, `hook-installer.ts` writes them, `reminders.ts` and `stats.ts` do what their names say
 - `src/preload/`: the only bridge between the two sides
-- `src/renderer/`: `scene.ts` (state and drawing), `agents.ts` (which agent to show), `sprites.ts`,
-  `particles.ts`, `audio.ts` (sounds), `voice.ts` (beep voices), `chatter.ts` (who speaks when),
-  `font.ts`, and `app.ts` (startup, mouse handling)
+- `src/renderer/`: `scene.ts` (state and drawing), `agents.ts` (which session to show), `sprites.ts` and
+  `props.ts` (art), `seasons.ts` (outfits), `temper.ts` (strikes), `particles.ts`, `audio.ts` (sounds),
+  `voice.ts` (beep voices), `chatter.ts` (who speaks when), `font.ts`, and `app.ts` (startup, mouse handling)
 - `src/shared/types.ts`: the types and IPC channel names both sides use
 
 There are no runtime dependencies. All art, icons and sounds are generated in code.
+
+## Licence
+
+[MIT](LICENSE)
