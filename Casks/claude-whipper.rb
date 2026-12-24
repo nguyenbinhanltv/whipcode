@@ -1,9 +1,9 @@
 cask "claude-whipper" do
   arch arm: "arm64", intel: "x64"
 
-  version "0.13.0"
-  sha256 arm:   "b1c05a875d72a0cf6bc1aaa128222b15efe96e05772aacd988cd610f4ebb32df",
-         intel: "6c53a933921f38217301c091525cd52795f85d095a43ec01d64fe203686b93cc"
+  version "0.13.1"
+  sha256 arm:   "09213fb36ba457cd0370e9bf951cf3f314c474caa5628842b5dc8dbe77a4061f",
+         intel: "af119b3e52f87fe09dfa2c4a8f8369b472d4cf66df609f333cdf67809baed688"
 
   url "https://github.com/nguyenbinhanltv/whipcode/releases/download/v#{version}/claude-whipper-#{version}-mac-#{arch}.dmg"
   name "Claude Whipper"
