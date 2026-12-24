@@ -1,0 +1,6 @@
+{
+  // Main process only: no DOM globals allowed.
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "lib": ["ES2023"], "types": ["node"] },
+  "include": ["src/main", "src/shared"]
+}

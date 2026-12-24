@@ -1,0 +1,99 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -s -m 1 -H 'Content-Type: application/json' -d '{\"state\":\"working\",\"label\":\"Editing...\"}' http://127.0.0.1:4789/event >/dev/null 2>&1 || true",
+            "async": true,
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -s -m 1 -H 'Content-Type: application/json' -d '{\"state\":\"working\",\"label\":\"Running...\"}' http://127.0.0.1:4789/event >/dev/null 2>&1 || true",
+            "async": true,
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "^(?!(Edit|Write|NotebookEdit|Bash|PowerShell)$)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -s -m 1 -H 'Content-Type: application/json' -d '{\"state\":\"working\",\"label\":\"Thinking...\"}' http://127.0.0.1:4789/event >/dev/null 2>&1 || true",
+            "async": true,
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -s -m 1 -H 'Content-Type: application/json' -d '{\"state\":\"working\",\"label\":\"Thinking...\"}' http://127.0.0.1:4789/event >/dev/null 2>&1 || true",
+            "async": true,
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -s -m 1 -H 'Content-Type: application/json' -d '{\"state\":\"error\"}' http://127.0.0.1:4789/event >/dev/null 2>&1 || true",
+            "async": true,
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -s -m 1 -H 'Content-Type: application/json' -d '{\"state\":\"done\"}' http://127.0.0.1:4789/event >/dev/null 2>&1 || true",
+            "async": true,
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "matcher": "permission_prompt|elicitation_dialog",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -s -m 1 -H 'Content-Type: application/json' -d '{\"state\":\"idle\",\"label\":\"Need input!\"}' http://127.0.0.1:4789/event >/dev/null 2>&1 || true",
+            "async": true,
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "idle_prompt",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -s -m 1 -H 'Content-Type: application/json' -d '{\"state\":\"idle\"}' http://127.0.0.1:4789/event >/dev/null 2>&1 || true",
+            "async": true,
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

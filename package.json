@@ -1,0 +1,59 @@
+{
+  "name": "claude-whipper",
+  "version": "0.1.0",
+  "description": "A tiny pixel-art desktop overlay: a dev on a deadline, a whip, and a very busy Claude bot.",
+  "private": true,
+  "main": "dist/main/index.js",
+  "packageManager": "pnpm@9.15.9",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.renderer.json",
+    "bundle": "node scripts/build.mjs",
+    "build": "pnpm typecheck && pnpm bundle",
+    "start": "electron .",
+    "smoke": "node scripts/smoke.mjs",
+    "dist": "pnpm build && electron-builder --publish never"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  },
+  "build": {
+    "appId": "dev.claude-whipper.app",
+    "productName": "Claude Whipper",
+    "files": [
+      "dist/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "mac": {
+      "category": "public.app-category.entertainment",
+      "target": [
+        "dmg"
+      ],
+      "extendInfo": {
+        "LSUIElement": true
+      }
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    }
+  },
+  "devDependencies": {
+    "@types/node": "24",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2"
+  }
+}

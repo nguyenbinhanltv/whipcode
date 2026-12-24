@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:"
+    />
+    <title>Claude Whipper</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <canvas id="scene"></canvas>
+    <div id="toolbar" role="toolbar" aria-label="Overlay controls">
+      <button id="drag" type="button" title="Drag to move" aria-label="Drag to move">
+        <svg viewBox="0 0 9 9" aria-hidden="true">
+          <path d="M2 1h2v2H2zM5 1h2v2H5zM2 4h2v2H2zM5 4h2v2H5zM2 7h2v2H2zM5 7h2v2H5z" />
+        </svg>
+      </button>
+      <button id="whip" type="button" title="Whip" aria-label="Whip">
+        <svg viewBox="0 0 9 9" aria-hidden="true">
+          <path d="M5 0h2v1H5zM4 1h2v1H4zM3 2h2v1H3zM2 3h5v1H2zM4 4h3v1H4zM4 5h2v1H4zM3 6h2v1H3zM2 7h2v1H2zM2 8h1v1H2z" />
+        </svg>
+      </button>
+      <button id="mute" type="button" title="Mute" aria-label="Mute">
+        <svg viewBox="0 0 9 9" aria-hidden="true">
+          <path d="M3 1h1v7H3zM2 2h1v5H2zM0 3h2v3H0z" />
+          <path class="on" d="M5 3h1v3H5zM7 1h1v1H7zM8 2h1v5H8zM7 7h1v1H7z" />
+          <path class="x" d="M5 3h1v1H5zM8 3h1v1H8zM6 4h2v1H6zM5 5h1v1H5zM8 5h1v1H8z" />
+        </svg>
+      </button>
+      <button id="hide" type="button" title="Hide (show again from the tray)" aria-label="Hide">
+        <svg viewBox="0 0 9 9" aria-hidden="true">
+          <path d="M1 7h7v1H1z" />
+        </svg>
+      </button>
+    </div>
+    <script src="app.js"></script>
+  </body>
+</html>
