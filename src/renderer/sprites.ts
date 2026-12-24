@@ -1,3 +1,5 @@
+import type { Agent } from '../shared/types';
+
 /**
  * Sprite sheets. Both characters are drawn in code onto a sheet that has exactly the
  * layout an external PNG must have, so the engine plays either one the same way.
@@ -17,7 +19,7 @@ export interface SheetLayout<A extends string> {
 }
 
 export type DevAnimation = 'idle' | 'windup' | 'crack' | 'recover';
-export type ClaudeAnimation = 'idle' | 'nap' | 'type' | 'panic' | 'cheer' | 'dizzy';
+export type BotAnimation = 'idle' | 'nap' | 'type' | 'panic' | 'cheer' | 'dizzy';
 
 export const DEV_LAYOUT: SheetLayout<DevAnimation> = {
   cellWidth: 64,
@@ -31,7 +33,7 @@ export const DEV_LAYOUT: SheetLayout<DevAnimation> = {
   },
 };
 
-export const CLAUDE_LAYOUT: SheetLayout<ClaudeAnimation> = {
+export const BOT_LAYOUT: SheetLayout<BotAnimation> = {
   cellWidth: 56,
   cellHeight: 52,
   columns: 4,
@@ -349,10 +351,15 @@ function drawDevFrame(rect: Rect, name: DevAnimation, frame: number): void {
   }
 }
 
+/** Body colours per agent. `body` also paints the name plate. */
+export const BOT_COLORS: Record<Agent, { body: string; light: string; dark: string }> = {
+  claude: { body: '#e07a4b', light: '#f59a6c', dark: '#b9572f' },
+  codex: { body: '#2f9e86', light: '#57c4a9', dark: '#1e7261' },
+  grok: { body: '#5a6072', light: '#7f869b', dark: '#3e4354' },
+  antigravity: { body: '#4b7bec', light: '#7ca2ff', dark: '#2f56b5' },
+};
+
 const BOT = {
-  orange: '#e07a4b',
-  light: '#f59a6c',
-  dark: '#b9572f',
   white: '#fff8f0',
   shade: '#e9d8c8',
   eye: '#2b2130',
@@ -361,7 +368,8 @@ const BOT = {
   spark: '#ffd166',
 };
 
-function drawClaudeFrame(rect: Rect, name: ClaudeAnimation, frame: number): void {
+function drawBotFrame(agent: Agent, rect: Rect, name: BotAnimation, frame: number): void {
+  const paint = BOT_COLORS[agent];
   const bob = {
     idle: frame === 1 || frame === 2 ? 1 : 0,
     nap: 2 + frame,
@@ -374,27 +382,27 @@ function drawClaudeFrame(rect: Rect, name: ClaudeAnimation, frame: number): void
   const body: Rect = (x, y, w, h, c) => rect(x + sway, y + bob, w, h, c);
   const armsUp = name === 'panic' || name === 'cheer';
 
-  // Little feet: only visible when Claude leaves the chair.
+  // Little feet: only visible when the bot leaves the chair.
   if (armsUp) {
-    rect(17, 39, 7, 4, BOT.dark);
-    rect(32, 39, 7, 4, BOT.dark);
+    rect(17, 39, 7, 4, paint.dark);
+    rect(32, 39, 7, 4, paint.dark);
   }
 
   // Antenna with a four-point spark.
-  body(27, 8, 2, 5, BOT.dark);
+  body(27, 8, 2, 5, paint.dark);
   body(27, 2, 2, 6, BOT.spark);
   body(25, 4, 6, 2, BOT.spark);
   body(27, 4, 2, 2, BOT.white);
 
   // Rounded body. Squashed rows are clipped at the desk line below.
   const bottom = 40 - bob;
-  body(16, 12, 24, 1, BOT.light);
-  body(14, 13, 28, 1, BOT.light);
-  body(13, 14, 30, 2, BOT.orange);
-  body(12, 16, 32, bottom - 16, BOT.orange);
-  body(40, 16, 4, bottom - 16, BOT.dark);
-  body(41, 14, 2, 2, BOT.dark);
-  body(12, 36, 32, bottom - 36, BOT.dark);
+  body(16, 12, 24, 1, paint.light);
+  body(14, 13, 28, 1, paint.light);
+  body(13, 14, 30, 2, paint.body);
+  body(12, 16, 32, bottom - 16, paint.body);
+  body(40, 16, 4, bottom - 16, paint.dark);
+  body(41, 14, 2, 2, paint.dark);
+  body(12, 36, 32, bottom - 36, paint.dark);
   // Ear caps, which raised arms would cover.
   if (!armsUp) {
     body(9, 20, 3, 8, BOT.white);
@@ -409,16 +417,16 @@ function drawClaudeFrame(rect: Rect, name: ClaudeAnimation, frame: number): void
   // Chest light.
   body(26, 33, 4, 2, name === 'dizzy' ? '#ff4d4d' : BOT.spark);
 
-  drawClaudeFace(body, name, frame);
+  drawBotFace(body, name, frame);
 
   // Arms and white mitts.
   if (armsUp) {
     const wave = name === 'panic' ? (frame === 0 ? [0, 3] : [3, 0]) : [frame, frame];
     const [left = 0, right = 0] = wave;
-    rect(7, 12 + left, 4, 18 - left, BOT.orange);
-    rect(9, 27, 4, 5, BOT.orange);
-    rect(45, 12 + right, 4, 18 - right, BOT.dark);
-    rect(43, 27, 4, 5, BOT.dark);
+    rect(7, 12 + left, 4, 18 - left, paint.body);
+    rect(9, 27, 4, 5, paint.body);
+    rect(45, 12 + right, 4, 18 - right, paint.dark);
+    rect(43, 27, 4, 5, paint.dark);
     rect(5, 6 + left, 7, 6, BOT.white);
     rect(44, 6 + right, 7, 6, BOT.white);
     rect(5, 11 + left, 7, 1, BOT.shade);
@@ -429,8 +437,8 @@ function drawClaudeFrame(rect: Rect, name: ClaudeAnimation, frame: number): void
     const leftUp = typing && frame % 2 === 0 ? 3 : 0;
     const rightUp = typing && frame % 2 === 1 ? 3 : 0;
     const drift = typing && frame >= 2 ? 3 : 0;
-    rect(11 + drift, 34 - leftUp, 5, 7, BOT.light);
-    rect(40 - drift, 34 - rightUp, 5, 7, BOT.orange);
+    rect(11 + drift, 34 - leftUp, 5, 7, paint.light);
+    rect(40 - drift, 34 - rightUp, 5, 7, paint.body);
     rect(11 + drift, 40 - leftUp, 7, 5, BOT.white);
     rect(38 - drift, 40 - rightUp, 7, 5, BOT.white);
     rect(11 + drift, 44 - leftUp, 7, 1, BOT.shade);
@@ -438,7 +446,7 @@ function drawClaudeFrame(rect: Rect, name: ClaudeAnimation, frame: number): void
   }
 }
 
-function drawClaudeFace(body: Rect, name: ClaudeAnimation, frame: number): void {
+function drawBotFace(body: Rect, name: BotAnimation, frame: number): void {
   const eyes = [20, 32] as const;
   switch (name) {
     case 'idle':
@@ -497,7 +505,7 @@ function drawClaudeFace(body: Rect, name: ClaudeAnimation, frame: number): void 
       // Soot smudges.
       body(17, 19, 2, 1, '#8b8089');
       body(36, 28, 3, 1, '#8b8089');
-      body(14, 33, 3, 2, '#7a4636');
+      body(14, 33, 3, 2, '#4b4048');
       break;
   }
   if (name !== 'dizzy' && name !== 'panic') {
@@ -510,6 +518,6 @@ export function drawDevSheet(): HTMLCanvasElement {
   return renderSheet(DEV_LAYOUT, drawDevFrame);
 }
 
-export function drawClaudeSheet(): HTMLCanvasElement {
-  return renderSheet(CLAUDE_LAYOUT, drawClaudeFrame);
+export function drawBotSheet(agent: Agent): HTMLCanvasElement {
+  return renderSheet(BOT_LAYOUT, (rect, name, frame) => drawBotFrame(agent, rect, name, frame));
 }

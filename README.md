@@ -1,8 +1,8 @@
 # claude-whipper
 
 A tiny pixel-art overlay for your desktop. On the left, a dev in a `DEADLINE` headband with a
-whip. On the right, a Claude bot typing for its life. It sits in the bottom-right corner, stays out
-of the way of your clicks, and can follow what Claude Code is doing.
+whip. On the right, a bot typing for its life. It sits in the bottom-right corner, stays out of the
+way of your clicks, and can follow what Claude Code, Codex, Grok Build and Antigravity are doing.
 
 **It is visual only.** Cracking the whip plays an animation and a sound. The app never sends
 `Ctrl+C`, keystrokes or signals to your terminal or any other program.
@@ -25,6 +25,7 @@ app whenever you change a file.
 | `pnpm dev`       | Build, launch, and restart on changes                                 |
 | `pnpm build`     | Type-check, then write a production build to `dist/`                  |
 | `pnpm start`     | Launch the production build                                           |
+| `pnpm test`      | Run the unit tests                                                    |
 | `pnpm smoke`     | Launch the build with a throwaway profile and check that it works     |
 | `pnpm dist`      | Build an installer into `release/` (`.dmg` on macOS, `.exe` on Windows) |
 
@@ -44,7 +45,31 @@ Windows, **More info > Run anyway**.
 
 Empty areas of the overlay let clicks through to whatever is underneath.
 
-## Connect Claude Code
+## Connect your coding agents
+
+There is one bot. It changes colour and name plate to match the agent it is acting out:
+
+| Agent       | Colour | Hook file                                                    | Goes into                          |
+| ----------- | ------ | ------------------------------------------------------------ | ---------------------------------- |
+| Claude Code | Orange | [`claude-hooks-snippet.json`](claude-hooks-snippet.json)     | `~/.claude/settings.json`          |
+| Codex       | Green  | [`hooks/codex.json`](hooks/codex.json)                       | `~/.codex/hooks.json`              |
+| Grok Build  | Grey   | [`hooks/grok.json`](hooks/grok.json)                         | `~/.grok/hooks/claude-whipper.json` |
+| Antigravity | Blue   | [`hooks/antigravity.json`](hooks/antigravity.json)           | `~/.gemini/config/hooks.json`      |
+
+On Windows, `~` is `%USERPROFILE%`. If the target file already exists, merge the entries instead of
+replacing it.
+
+When several agents run at once, the bot shows whichever needs you first, then whichever is working;
+two busy agents take turns. One that finishes meanwhile gets confetti in its own colour.
+
+The Codex, Grok and Antigravity hooks pass their hook data to the overlay on your machine, which reads
+only the event name, tool name and error flags and does not store or log the rest. The Claude Code hooks
+send just a state. If the overlay is closed, none of them do anything.
+
+The Codex file has been run with Codex CLI 0.180 on macOS. The Grok and Antigravity files follow their
+published hook formats but have not been tried in those apps yet.
+
+### Claude Code
 
 Merge the `hooks` block from [`claude-hooks-snippet.json`](claude-hooks-snippet.json) into
 `~/.claude/settings.json` (`%USERPROFILE%\.claude\settings.json` on Windows). If you already have
@@ -59,7 +84,8 @@ hooks for the same events, add these entries to the existing lists instead of re
 | `Notification`       | Waits with `Need input!` when Claude needs you, else rests    |
 
 The hooks run in the background (`"async": true`) with a 1-second limit and ignore failures, so
-they do not slow Claude Code down or block it when the overlay is closed.
+they do not slow Claude Code down or block it when the overlay is closed. Grok also runs the hooks in
+`~/.claude/settings.json`; the check for `GROK_HOOK_EVENT` stops it from being shown as Claude.
 
 On Windows these commands need Git Bash, which Claude Code uses when Git for Windows is installed.
 Without it, use this form for each `command`, changing the JSON to match:
@@ -67,6 +93,22 @@ Without it, use this form for each `command`, changing the JSON to match:
 ```powershell
 try { Invoke-RestMethod -Method Post -Uri http://127.0.0.1:4789/event -Body '{"state":"done"}' -TimeoutSec 1 | Out-Null } catch {}
 ```
+
+### Codex
+
+Codex skips new hooks until you approve them: run `/hooks` in the CLI, or open **Settings > Hooks** in the
+desktop app. You have to approve them again if you edit the file.
+
+Codex does not tell hooks whether a shell command failed, so only failed MCP tools show as errors.
+
+### Grok Build
+
+Nothing to approve for hooks in `~/.grok/hooks`. On Windows the commands need Git Bash or `cmd`.
+
+### Antigravity
+
+The same file covers the desktop app, the IDE and the CLI. Antigravity has no hook for approval prompts,
+so `Need input!` only appears when the agent asks you a question.
 
 ### HTTP API
 
@@ -81,7 +123,11 @@ curl -d '{"state":"working","label":"Refactoring..."}' http://127.0.0.1:4789/eve
 ```
 
 `state` is `idle`, `working`, `done`, `error` or `whip`. `label` is optional text for the speech
-bubble, cut to 20 characters. `done` and `error` clear by themselves after a few seconds.
+bubble, cut to 20 characters. `done` and `error` clear by themselves after a few seconds. These events
+are shown as Claude.
+
+`POST /hook/<tool>` takes the raw hook JSON of `claude`, `codex`, `grok` or `antigravity` and always
+answers `{}`. If the JSON does not name its event, add it: `/hook/antigravity/Stop`.
 
 ## Configure it
 
@@ -98,10 +144,10 @@ To use your own characters, see [`assets/README.md`](assets/README.md).
 
 ## Code map
 
-- `src/main/`: window, tray, hotkey, hook server, settings
+- `src/main/`: window, tray, hotkey, hook server, settings; `agent-hooks.ts` translates each agent's hooks
 - `src/preload/`: the only bridge between the two sides
-- `src/renderer/`: `scene.ts` (state machine and drawing), `sprites.ts`, `particles.ts`, `audio.ts`,
-  `font.ts`, and `app.ts` (startup, mouse handling)
+- `src/renderer/`: `scene.ts` (state and drawing), `agents.ts` (which agent to show), `sprites.ts`,
+  `particles.ts`, `audio.ts`, `font.ts`, and `app.ts` (startup, mouse handling)
 - `src/shared/types.ts`: the types and IPC channel names both sides use
 
 There are no runtime dependencies. All art, icons and sounds are generated in code.

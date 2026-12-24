@@ -2,20 +2,22 @@ import {
   MAX_LABEL_LENGTH,
   SCENE_HEIGHT,
   SCENE_WIDTH,
+  type Agent,
   type OverlayEvent,
-  type WhipperState,
 } from '../shared/types';
+import { AgentBoard, type BaseState } from './agents';
 import type { Sfx } from './audio';
-import { drawOutlinedText, drawText, textWidth } from './font';
+import { drawOutlinedText, drawSmallText, drawText, smallTextWidth, textWidth } from './font';
 import { Particles } from './particles';
 import {
+  BOT_COLORS,
+  BOT_LAYOUT,
   WHIP_ANCHORS,
-  type ClaudeAnimation,
+  type BotAnimation,
   type DevAnimation,
   type SpriteSheet,
 } from './sprites';
 
-type BaseState = Exclude<WhipperState, 'whip'>;
 interface Point {
   x: number;
   y: number;
@@ -26,9 +28,9 @@ const INK = '#1d1a26';
 const GROUND = 96;
 
 const DEV_POS: Point = { x: 0, y: GROUND - 57 };
-const CLAUDE_X = 124;
+const BOT_X = 124;
 const DESK_TOP = 79;
-const CLAUDE_POS: Point = { x: CLAUDE_X - 28, y: DESK_TOP - 40 };
+const BOT_POS: Point = { x: BOT_X - 28, y: DESK_TOP - 40 };
 const STRIKE: Point = { x: 101, y: 62 };
 
 // Whip timeline, in seconds of scene time (hitstop is extra).
@@ -47,10 +49,6 @@ const COMBO_RESET = 4;
 const OVERCLOCK_AT = 5;
 
 const NAP_AFTER = 20;
-const DONE_FOR = 5;
-const ERROR_FOR = 4;
-/** Give up on `working` when no hook has reported in for this long. */
-const WORKING_STALE_AFTER = 15 * 60;
 
 const WORK_LABELS = ['Thinking...', 'Editing...', 'Running...'] as const;
 const WORK_LABEL_FOR = 2.6;
@@ -61,11 +59,9 @@ const KEYS = { x: 108, y: 82, columns: 11, rows: 2 };
 export class Scene {
   private readonly particles = new Particles();
 
-  private base: BaseState = 'idle';
-  private label: string | null = null;
-  private baseTime = 0;
-  /** What to go back to when an error clears. */
-  private afterError: BaseState = 'idle';
+  private readonly board = new AgentBoard();
+  /** The agent drawn last frame, to notice when another one takes over. */
+  private agent: Agent = 'claude';
 
   /** Scene time of the current whip, or null when the dev is resting. */
   private whipTime: number | null = null;
@@ -82,28 +78,29 @@ export class Scene {
   private sinceWhip = Number.POSITIVE_INFINITY;
 
   private time = 0;
-  private claudeTime = 0;
+  private botTime = 0;
   private emit = 0;
   private lastKeyFrame = -1;
   private litKeys: { column: number; row: number; left: number }[] = [];
 
   constructor(
     private readonly dev: SpriteSheet<DevAnimation>,
-    private readonly claude: SpriteSheet<ClaudeAnimation>,
+    private readonly bots: Record<Agent, SpriteSheet<BotAnimation>>,
     private readonly sfx: Sfx,
   ) {}
 
   /** Frames per second worth drawing right now; a resting scene needs very few. */
   get frameRate(): number {
     if (this.whipTime !== null || this.panic > 0 || this.shake > 0 || this.hitstop > 0) return 60;
-    if (this.base === 'done') return 60;
-    if (this.base === 'working' || this.overdrive > 0 || this.particles.count > 0) return 30;
+    const { state } = this.board.current;
+    if (state === 'done') return 60;
+    if (state === 'working' || this.overdrive > 0 || this.particles.count > 0) return 30;
     return 12;
   }
 
   handle(event: OverlayEvent): void {
     if (event.state === 'whip') this.whip();
-    else this.enter(event.state, event.label ?? null);
+    else this.enter(event.agent, event.state, event.label ?? null);
   }
 
   whip(): void {
@@ -122,24 +119,30 @@ export class Scene {
     this.sfx.swoosh(this.windup + SWING);
   }
 
-  private enter(state: BaseState, label: string | null): void {
-    const changed = state !== this.base;
-    if (state === 'error' && this.base !== 'error') {
-      this.afterError = this.base === 'working' ? 'working' : 'idle';
-    }
-    this.base = state;
-    this.label = label;
-    this.baseTime = 0;
+  private enter(agent: Agent, state: BaseState, label: string | null): void {
+    this.board.report(agent, state, label);
     this.particles.clearSnores();
+    this.followBoard();
+    const shown = this.agent === agent;
     if (state === 'done') {
       this.sfx.done();
-      this.particles.confetti(CLAUDE_X, 46, 45);
-    } else if (state === 'error') {
+      // Someone else is still busy: celebrate in the finisher's colours without a costume change.
+      const { body, light } = BOT_COLORS[agent];
+      if (shown) this.particles.confetti(BOT_X, 46, 45);
+      else this.particles.confetti(BOT_X, 46, 24, [body, light, '#ffffff']);
+    } else if (state === 'error' && shown) {
       this.sfx.error();
-      this.particles.soot(CLAUDE_X, 42, 9);
-    } else if (changed) {
-      this.emit = 0;
+      this.particles.soot(BOT_X, 42, 9);
     }
+  }
+
+  /** Swaps the costume, with a small pop, when the board picks another agent. */
+  private followBoard(): void {
+    const { agent } = this.board.current;
+    if (agent === this.agent) return;
+    this.agent = agent;
+    const { body, light } = BOT_COLORS[agent];
+    this.particles.confetti(BOT_X, 58, 14, [body, light]);
   }
 
   // -- Simulation -----------------------------------------------------------
@@ -150,19 +153,11 @@ export class Scene {
       return;
     }
     this.time += dt;
-    this.updateBase(dt);
+    this.board.update(dt);
+    this.followBoard();
     this.updateWhip(dt);
-    this.updateClaude(dt);
+    this.updateBot(dt);
     this.particles.update(dt);
-  }
-
-  private updateBase(dt: number): void {
-    this.baseTime += dt;
-    if (this.base === 'done' && this.baseTime > DONE_FOR) this.enter('idle', null);
-    else if (this.base === 'error' && this.baseTime > ERROR_FOR) this.enter(this.afterError, null);
-    else if (this.base === 'working' && this.baseTime > WORKING_STALE_AFTER) {
-      this.enter('idle', null);
-    }
   }
 
   private updateWhip(dt: number): void {
@@ -191,22 +186,22 @@ export class Scene {
     this.arc = FLASH_ARC;
     this.panic = PANIC;
     this.overdrive = OVERDRIVE;
-    this.claudeTime = 0;
+    this.botTime = 0;
     this.particles.clearSnores();
     this.sfx.crack(Math.min(1, this.combo / OVERCLOCK_AT));
     this.particles.dust(STRIKE.x, STRIKE.y + 2, 10);
     this.particles.dust(STRIKE.x - 6, GROUND - 2, 12);
-    this.particles.sweat(CLAUDE_X, 50, 8);
+    this.particles.sweat(BOT_X, 50, 8);
   }
 
-  private updateClaude(dt: number): void {
+  private updateBot(dt: number): void {
     const wasPanicking = this.panic > 0;
     this.panic = Math.max(0, this.panic - dt);
     if (!wasPanicking) this.overdrive = Math.max(0, this.overdrive - dt);
 
-    const typing = this.claudeAnimation === 'type';
+    const typing = this.botAnimation === 'type';
     const speed = typing && this.overdrive > 0 ? 2 : 1;
-    this.claudeTime += dt * speed;
+    this.botTime += dt * speed;
     this.litKeys = this.litKeys.filter((key) => (key.left -= dt) > 0);
     if (typing) this.pressKeys();
     this.emitAmbient(dt * speed);
@@ -214,7 +209,7 @@ export class Scene {
 
   /** Lights a key under whichever hand just landed. */
   private pressKeys(): void {
-    const frame = Math.floor(this.claudeTime * this.claude.layout.animations.type.fps);
+    const frame = Math.floor(this.botTime * BOT_LAYOUT.animations.type.fps);
     if (frame === this.lastKeyFrame) return;
     this.lastKeyFrame = frame;
     const half = Math.floor(KEYS.columns / 2);
@@ -228,23 +223,23 @@ export class Scene {
     this.emit -= dt;
     if (this.emit > 0) return;
     this.emit = 0.3;
-    switch (this.claudeAnimation) {
+    switch (this.botAnimation) {
       case 'type':
         if (this.overclocked || this.overdrive > 0 || Math.random() < 0.4) {
-          this.particles.steam(CLAUDE_X + (Math.random() < 0.5 ? -15 : 15), 52);
+          this.particles.steam(BOT_X + (Math.random() < 0.5 ? -15 : 15), 52);
         }
-        if (this.overdrive > 0) this.particles.sweat(CLAUDE_X, 54, 1);
+        if (this.overdrive > 0) this.particles.sweat(BOT_X, 54, 1);
         break;
       case 'nap':
         this.emit = 1.1;
-        this.particles.snore(CLAUDE_X + 12, 40, Math.floor(this.time) % 2 === 0);
+        this.particles.snore(BOT_X + 12, 40, Math.floor(this.time) % 2 === 0);
         break;
       case 'cheer':
-        this.particles.confetti(CLAUDE_X, 44, 5);
+        this.particles.confetti(BOT_X, 44, 5);
         break;
       case 'dizzy':
         this.emit = 0.16;
-        this.particles.soot(CLAUDE_X, 40);
+        this.particles.soot(BOT_X, 40);
         break;
       case 'idle':
       case 'panic':
@@ -256,10 +251,11 @@ export class Scene {
     return this.combo >= OVERCLOCK_AT;
   }
 
-  private get claudeAnimation(): ClaudeAnimation {
+  private get botAnimation(): BotAnimation {
     if (this.panic > 0) return 'panic';
     if (this.overdrive > 0) return 'type';
-    switch (this.base) {
+    const { state, label, age } = this.board.current;
+    switch (state) {
       case 'working':
         return 'type';
       case 'done':
@@ -267,8 +263,8 @@ export class Scene {
       case 'error':
         return 'dizzy';
       case 'idle':
-        // A label such as "Need input!" means Claude is waiting on you, not sleeping.
-        return this.label === null && Math.min(this.baseTime, this.sinceWhip) > NAP_AFTER
+        // A label such as "Need input!" means the bot is waiting on you, not sleeping.
+        return label === null && Math.min(age, this.sinceWhip) > NAP_AFTER
           ? 'nap'
           : 'idle';
     }
@@ -276,8 +272,9 @@ export class Scene {
 
   private get bubbleText(): string | null {
     if (this.panic > 0) return null;
-    if (this.label) return this.label;
-    if (this.base === 'working') {
+    const { state, label } = this.board.current;
+    if (label) return label;
+    if (state === 'working') {
       return WORK_LABELS[Math.floor(this.time / WORK_LABEL_FOR) % WORK_LABELS.length] ?? null;
     }
     return this.overdrive > 0 ? 'On it!!' : null;
@@ -301,7 +298,7 @@ export class Scene {
     if (lashBehind) drawLash(ctx, lash);
     this.dev.draw(ctx, this.devAnimation, this.time, DEV_POS.x, DEV_POS.y);
     this.drawDesk(ctx);
-    this.drawClaude(ctx);
+    this.drawBot(ctx);
     if (!lashBehind) drawLash(ctx, lash);
     if (this.arc > 0) drawFlashArc(ctx, this.arc / FLASH_ARC);
     this.particles.draw(ctx);
@@ -374,6 +371,15 @@ export class Scene {
     box(94, DESK_TOP, 60, 1, '#e3ad7c');
     box(94, 88, 60, 3, '#8f5d3c');
 
+    // Name plate hanging between the desk legs.
+    const name = this.agent.toUpperCase();
+    const plate = smallTextWidth(name) + 6;
+    const left = BOT_X - Math.floor(plate / 2);
+    box(left - 1, 88, plate + 2, 10, INK);
+    box(left, 89, plate, 8, BOT_COLORS[this.agent].body);
+    box(left, 96, plate, 1, BOT_COLORS[this.agent].dark);
+    drawSmallText(ctx, name, left + 3, 90, '#ffffff');
+
     const width = KEYS.columns * 3 + 1;
     box(KEYS.x - 2, KEYS.y - 2, width + 2, KEYS.rows * 3 + 3, INK);
     box(KEYS.x - 1, KEYS.y - 1, width, KEYS.rows * 3 + 1, '#5a6078');
@@ -385,26 +391,26 @@ export class Scene {
     }
   }
 
-  private drawClaude(ctx: CanvasRenderingContext2D): void {
-    const animation = this.claudeAnimation;
-    let y = CLAUDE_POS.y;
+  private drawBot(ctx: CanvasRenderingContext2D): void {
+    const animation = this.botAnimation;
+    let y = BOT_POS.y;
     if (animation === 'panic') {
       const progress = 1 - this.panic / PANIC;
       y -= Math.round(Math.sin(Math.min(1, progress * 1.25) * Math.PI) * 13);
     } else if (animation === 'cheer') {
-      y -= Math.round(Math.abs(Math.sin(this.baseTime * 6)) * 5);
+      y -= Math.round(Math.abs(Math.sin(this.board.current.age * 6)) * 5);
     }
     const flash = this.hitstop > 0 ? '#ffffff' : undefined;
-    this.claude.draw(ctx, animation, this.claudeTime, CLAUDE_POS.x, y, flash);
+    this.bots[this.agent].draw(ctx, animation, this.botTime, BOT_POS.x, y, flash);
   }
 
   private drawBubble(ctx: CanvasRenderingContext2D): void {
     const text = this.bubbleText?.slice(0, MAX_LABEL_LENGTH);
     if (!text) return;
     const width = textWidth(text) + 8;
-    const x = Math.min(SCENE_WIDTH - 3 - width, Math.round(CLAUDE_X - width / 2));
+    const x = Math.min(SCENE_WIDTH - 3 - width, Math.round(BOT_X - width / 2));
     const y = 23 + (Math.floor(this.time * 2) % 2);
-    const tail = CLAUDE_X - 2;
+    const tail = BOT_X - 2;
     ctx.fillStyle = INK;
     ctx.fillRect(x, y - 1, width, 14);
     ctx.fillRect(x - 1, y, width + 2, 12);

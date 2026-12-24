@@ -3,7 +3,12 @@
 export const WHIPPER_STATES = ['idle', 'working', 'done', 'error', 'whip'] as const;
 export type WhipperState = (typeof WHIPPER_STATES)[number];
 
+/** The coding agents the bot can act out. Also the `<tool>` in `POST /hook/<tool>`. */
+export const AGENTS = ['claude', 'codex', 'grok', 'antigravity'] as const;
+export type Agent = (typeof AGENTS)[number];
+
 export interface OverlayEvent {
+  agent: Agent;
   state: WhipperState;
   label?: string;
 }
@@ -17,16 +22,13 @@ export const SCENE_HEIGHT = 100;
 export const SCENE_SCALE = 2;
 
 /** Optional external sprite sheets as data URLs; null means "use the built-in art". */
-export interface SpriteSources {
-  dev: string | null;
-  claude: string | null;
-}
+export type SpriteSources = Record<'dev' | Agent, string | null>;
 
 export interface InitPayload {
   muted: boolean;
   sprites: SpriteSources;
-  /** The most recent hook state, so a reloaded renderer resumes where it was. */
-  lastEvent: OverlayEvent | null;
+  /** Each agent's latest hook state, oldest first, so a reloaded renderer can resume. */
+  lastEvents: OverlayEvent[];
 }
 
 /** What the preload exposes as `window.whipper`. */

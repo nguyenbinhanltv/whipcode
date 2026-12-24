@@ -22,6 +22,9 @@ recover (57, 43).
 
 ## `claude-sheet.png`: 224 x 312, cells 56 x 52
 
+`codex-sheet.png`, `grok-sheet.png` and `antigravity-sheet.png` work the same way. Each agent without a
+sheet keeps the built-in bot in its own colour.
+
 | Row | Animation | Frames |
 | --- | --------- | ------ |
 | 0   | idle      | 4      |

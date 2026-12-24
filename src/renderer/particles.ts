@@ -140,9 +140,9 @@ export class Particles {
     }
   }
 
-  confetti(x: number, y: number, count: number): void {
+  confetti(x: number, y: number, count: number, colors: readonly string[] = CONFETTI): void {
     for (let i = 0; i < count; i++) {
-      const color = CONFETTI[Math.floor(Math.random() * CONFETTI.length)] ?? '#ffffff';
+      const color = colors[Math.floor(Math.random() * colors.length)] ?? '#ffffff';
       this.add({
         x: x + between(-10, 10),
         y,
@@ -171,7 +171,7 @@ export class Particles {
     });
   }
 
-  /** Claude just woke up. */
+  /** The bot just woke up. */
   clearSnores(): void {
     this.items = this.items.filter((p) => p.glyph === undefined);
   }

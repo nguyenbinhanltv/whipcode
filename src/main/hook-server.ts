@@ -1,13 +1,18 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import {
+  AGENTS,
   MAX_LABEL_LENGTH,
   WHIPPER_STATES,
+  type Agent,
   type OverlayEvent,
   type WhipperState,
 } from '../shared/types';
+import { AgentHooks } from './agent-hooks';
 
 const HOST = '127.0.0.1';
-const MAX_BODY_BYTES = 4096;
+const MAX_EVENT_BYTES = 4096;
+/** Agents send whole tool results to their hooks, and those can be large files. */
+const MAX_HOOK_BYTES = 16 * 1024 * 1024;
 
 export interface HookServer {
   readonly url: string;
@@ -52,21 +57,24 @@ export function parseEvent(body: string): OverlayEvent {
     throw new HttpError(400, 'label must be a string');
   }
   const cleaned = label === undefined ? '' : cleanLabel(label);
-  return cleaned
-    ? { state: state as WhipperState, label: cleaned }
-    : { state: state as WhipperState };
+  const event = { agent: 'claude', state: state as WhipperState } as const;
+  return cleaned ? { ...event, label: cleaned } : event;
 }
 
-async function readBody(req: IncomingMessage): Promise<string> {
+async function readBody(req: IncomingMessage, limit: number): Promise<string> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req as AsyncIterable<Buffer>) {
     size += chunk.length;
-    if (size > MAX_BODY_BYTES) throw new HttpError(413, 'body too large');
-    chunks.push(chunk);
+    // Read to the end even when it is too much: hanging up early makes curl fail.
+    if (size <= limit) chunks.push(chunk);
   }
+  if (size > limit) throw new HttpError(413, 'body too large');
   return Buffer.concat(chunks).toString('utf8');
 }
+
+/** `/hook/<tool>`, or `/hook/<tool>/<event>` when the payload does not name the event. */
+const HOOK_PATH = /^\/hook\/([a-z]+)(?:\/([A-Za-z]+))?$/;
 
 function send(res: ServerResponse, status: number, body: object): void {
   res.writeHead(status, { 'Content-Type': 'application/json' });
@@ -76,6 +84,7 @@ function send(res: ServerResponse, status: number, body: object): void {
 async function route(
   req: IncomingMessage,
   res: ServerResponse,
+  hooks: AgentHooks,
   onEvent: (event: OverlayEvent) => void,
 ): Promise<void> {
   // Browsers always send Origin on cross-site POSTs; curl and hooks never do.
@@ -89,8 +98,16 @@ async function route(
   }
   if (path === '/event') {
     if (req.method !== 'POST') throw new HttpError(405, 'use POST');
-    onEvent(parseEvent(await readBody(req)));
+    onEvent(parseEvent(await readBody(req, MAX_EVENT_BYTES)));
     return send(res, 200, { ok: true });
+  }
+  const [, agent, eventName] = HOOK_PATH.exec(path ?? '') ?? [];
+  if (agent !== undefined) {
+    if (!AGENTS.includes(agent as Agent)) throw new HttpError(404, 'unknown tool');
+    if (req.method !== 'POST') throw new HttpError(405, 'use POST');
+    const event = hooks.read(agent as Agent, eventName, await readBody(req, MAX_HOOK_BYTES));
+    if (event) onEvent(event);
+    return send(res, 200, {});
   }
   throw new HttpError(404, 'not found');
 }
@@ -100,8 +117,9 @@ export function startHookServer(
   port: number,
   onEvent: (event: OverlayEvent) => void,
 ): Promise<HookServer> {
+  const hooks = new AgentHooks();
   const server = createServer((req, res) => {
-    route(req, res, onEvent).catch((error: unknown) => {
+    route(req, res, hooks, onEvent).catch((error: unknown) => {
       if (res.headersSent) {
         res.destroy();
         return;
@@ -110,10 +128,10 @@ export function startHookServer(
       if (!known) console.error('[hooks]', error);
       // The body may be unread (413, 403), so do not keep the socket for another request.
       res.setHeader('Connection', 'close');
-      send(res, known ? error.status : 500, {
-        ok: false,
-        error: known ? error.message : 'internal error',
-      });
+      const status = known ? error.status : 500;
+      // The agent reads this reply as its hook's answer, and `{}` always means "carry on".
+      if (req.url?.startsWith('/hook/')) return send(res, status, {});
+      send(res, status, { ok: false, error: known ? error.message : 'internal error' });
     });
   });
   server.requestTimeout = 5000;

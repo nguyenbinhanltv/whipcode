@@ -1,7 +1,14 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { app, ipcMain, type IpcMainEvent } from 'electron';
-import { IPC, type InitPayload, type OverlayEvent } from '../shared/types';
+import {
+  AGENTS,
+  IPC,
+  type Agent,
+  type InitPayload,
+  type OverlayEvent,
+  type SpriteSources,
+} from '../shared/types';
 import { startHookServer, type HookServer } from './hook-server';
 import { registerWhipHotkey, unregisterHotkeys } from './hotkey';
 import { Store, resolvePort } from './store';
@@ -23,6 +30,13 @@ function loadSheet(name: string): string | null {
   return null;
 }
 
+function loadSheets(): SpriteSources {
+  const names = ['dev', ...AGENTS] as const;
+  return Object.fromEntries(
+    names.map((name) => [name, loadSheet(`${name}-sheet.png`)]),
+  ) as SpriteSources;
+}
+
 async function main(): Promise<void> {
   await app.whenReady();
   if (process.platform === 'darwin') {
@@ -33,14 +47,17 @@ async function main(): Promise<void> {
   const store = new Store(join(app.getPath('userData'), 'config.json'));
   const overlay = new OverlayWindow(store, () => refreshTray());
   const { win } = overlay;
-  let lastEvent: OverlayEvent | null = null;
+  const lastEvents = new Map<Agent, OverlayEvent>();
   let hookStatus = 'Hooks: starting...';
   let hookServer: HookServer | null = null;
   let lastWhip = 0;
 
   const broadcast = (event: OverlayEvent): void => {
     // A whip is momentary, so it never replaces the state a reload should restore.
-    if (event.state !== 'whip') lastEvent = event;
+    if (event.state !== 'whip') {
+      lastEvents.delete(event.agent);
+      lastEvents.set(event.agent, event);
+    }
     if (!win.isDestroyed()) win.webContents.send(IPC.event, event);
   };
 
@@ -50,7 +67,7 @@ async function main(): Promise<void> {
     if (now - lastWhip < MIN_WHIP_INTERVAL_MS) return;
     lastWhip = now;
     if (!overlay.visible) overlay.show();
-    broadcast({ state: 'whip' });
+    broadcast({ agent: 'claude', state: 'whip' });
   };
 
   const toggleMute = (): void => {
@@ -91,8 +108,8 @@ async function main(): Promise<void> {
     IPC.init,
     (): InitPayload => ({
       muted: store.get('muted'),
-      sprites: { dev: loadSheet('dev-sheet.png'), claude: loadSheet('claude-sheet.png') },
-      lastEvent,
+      sprites: loadSheets(),
+      lastEvents: [...lastEvents.values()],
     }),
   );
   ipcMain.on(IPC.setInteractive, (_event: IpcMainEvent, interactive: unknown) =>

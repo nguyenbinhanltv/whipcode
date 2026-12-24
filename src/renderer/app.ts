@@ -1,18 +1,22 @@
 import {
+  AGENTS,
   SCENE_HEIGHT,
   SCENE_SCALE,
   SCENE_WIDTH,
+  type Agent,
   type OverlayEvent,
   type WhipperApi,
 } from '../shared/types';
 import { Sfx } from './audio';
 import { Scene } from './scene';
 import {
-  CLAUDE_LAYOUT,
+  BOT_LAYOUT,
   DEV_LAYOUT,
-  drawClaudeSheet,
+  drawBotSheet,
   drawDevSheet,
   loadSheet,
+  type BotAnimation,
+  type SpriteSheet,
 } from './sprites';
 
 declare global {
@@ -132,7 +136,7 @@ function wireMouse(ctx: CanvasRenderingContext2D, onWhip: () => void): void {
     const hit = overToolbar(event) || overScene(ctx, event.clientX, event.clientY);
     setInteractive(hit);
     if (hit) showToolbar();
-    // Crossing empty space between Claude and the toolbar should not close it at once.
+    // Crossing empty space between the bot and the toolbar should not close it at once.
     else if (toolbar.classList.contains('visible')) hideToolbarSoon();
   });
   document.documentElement.addEventListener('mouseleave', () => {
@@ -190,25 +194,29 @@ async function start(): Promise<void> {
   };
   api.onMuted(applyMuted);
 
-  const { muted, sprites, lastEvent } = await api.init();
+  const { muted, sprites, lastEvents } = await api.init();
   applyMuted(muted);
-  const [dev, claude] = await Promise.all([
-    loadSheet(sprites.dev, DEV_LAYOUT, drawDevSheet),
-    loadSheet(sprites.claude, CLAUDE_LAYOUT, drawClaudeSheet),
-  ]);
+  const dev = await loadSheet(sprites.dev, DEV_LAYOUT, drawDevSheet);
+  const bots = Object.fromEntries(
+    await Promise.all(
+      AGENTS.map(async (agent) => [
+        agent,
+        await loadSheet(sprites[agent], BOT_LAYOUT, () => drawBotSheet(agent)),
+      ]),
+    ),
+  ) as Record<Agent, SpriteSheet<BotAnimation>>;
 
   sizeCanvas();
   window.addEventListener('resize', sizeCanvas);
   const ctx = sceneContext();
-  const scene = new Scene(dev, claude, sfx);
+  const scene = new Scene(dev, bots, sfx);
   const wake = runLoop(scene, ctx);
   deliver = (event) => {
     scene.handle(event);
     wake();
   };
-  if (early.length > 0) early.forEach(deliver);
-  else if (lastEvent) deliver(lastEvent);
-  wireMouse(ctx, () => deliver({ state: 'whip' }));
+  [...lastEvents, ...early].forEach(deliver);
+  wireMouse(ctx, () => deliver({ agent: 'claude', state: 'whip' }));
 }
 
 start().catch((error: unknown) => console.error('[renderer] startup failed:', error));

@@ -58,3 +58,49 @@ export function drawOutlinedText(
   }
   drawText(ctx, text, x, y, color);
 }
+
+/** Proportional 3x5 capitals, for the name plate. */
+const SMALL: Record<string, readonly string[]> = {
+  A: ['.#.', '#.#', '###', '#.#', '#.#'],
+  C: ['###', '#..', '#..', '#..', '###'],
+  D: ['##.', '#.#', '#.#', '#.#', '##.'],
+  E: ['###', '#..', '##.', '#..', '###'],
+  G: ['###', '#..', '#.#', '#.#', '###'],
+  I: ['#', '#', '#', '#', '#'],
+  K: ['#.#', '#.#', '##.', '#.#', '#.#'],
+  L: ['#..', '#..', '#..', '#..', '###'],
+  N: ['#..#', '##.#', '#.##', '#..#', '#..#'],
+  O: ['###', '#.#', '#.#', '#.#', '###'],
+  R: ['##.', '#.#', '##.', '#.#', '#.#'],
+  T: ['###', '.#.', '.#.', '.#.', '.#.'],
+  U: ['#.#', '#.#', '#.#', '#.#', '###'],
+  V: ['#.#', '#.#', '#.#', '#.#', '.#.'],
+  X: ['#.#', '#.#', '.#.', '#.#', '#.#'],
+  Y: ['#.#', '#.#', '.#.', '.#.', '.#.'],
+};
+
+const smallGlyphs = (text: string): (readonly string[])[] =>
+  [...text].flatMap((char) => (SMALL[char] ? [SMALL[char]] : []));
+
+export function smallTextWidth(text: string): number {
+  return smallGlyphs(text).reduce((width, rows) => width + (rows[0]?.length ?? 0) + 1, -1);
+}
+
+export function drawSmallText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  color: string,
+): void {
+  ctx.fillStyle = color;
+  let left = x;
+  for (const rows of smallGlyphs(text)) {
+    rows.forEach((row, dy) => {
+      [...row].forEach((dot, dx) => {
+        if (dot === '#') ctx.fillRect(left + dx, y + dy, 1, 1);
+      });
+    });
+    left += (rows[0]?.length ?? 0) + 1;
+  }
+}

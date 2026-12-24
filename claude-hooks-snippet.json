@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl -s -m 1 -H 'Content-Type: application/json' -d '{\"state\":\"working\",\"label\":\"Editing...\"}' http://127.0.0.1:4789/event >/dev/null 2>&1 || true",
+            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 -H 'Content-Type: application/json' -d '{\"state\":\"working\",\"label\":\"Editing...\"}' http://127.0.0.1:4789/event >/dev/null 2>&1 || true",
             "async": true,
             "timeout": 5
           }
@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl -s -m 1 -H 'Content-Type: application/json' -d '{\"state\":\"working\",\"label\":\"Running...\"}' http://127.0.0.1:4789/event >/dev/null 2>&1 || true",
+            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 -H 'Content-Type: application/json' -d '{\"state\":\"working\",\"label\":\"Running...\"}' http://127.0.0.1:4789/event >/dev/null 2>&1 || true",
             "async": true,
             "timeout": 5
           }
@@ -28,7 +28,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl -s -m 1 -H 'Content-Type: application/json' -d '{\"state\":\"working\",\"label\":\"Thinking...\"}' http://127.0.0.1:4789/event >/dev/null 2>&1 || true",
+            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 -H 'Content-Type: application/json' -d '{\"state\":\"working\",\"label\":\"Thinking...\"}' http://127.0.0.1:4789/event >/dev/null 2>&1 || true",
             "async": true,
             "timeout": 5
           }
@@ -40,7 +40,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl -s -m 1 -H 'Content-Type: application/json' -d '{\"state\":\"working\",\"label\":\"Thinking...\"}' http://127.0.0.1:4789/event >/dev/null 2>&1 || true",
+            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 -H 'Content-Type: application/json' -d '{\"state\":\"working\",\"label\":\"Thinking...\"}' http://127.0.0.1:4789/event >/dev/null 2>&1 || true",
             "async": true,
             "timeout": 5
           }
@@ -52,7 +52,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl -s -m 1 -H 'Content-Type: application/json' -d '{\"state\":\"error\"}' http://127.0.0.1:4789/event >/dev/null 2>&1 || true",
+            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 -H 'Content-Type: application/json' -d '{\"state\":\"error\"}' http://127.0.0.1:4789/event >/dev/null 2>&1 || true",
             "async": true,
             "timeout": 5
           }
@@ -64,7 +64,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl -s -m 1 -H 'Content-Type: application/json' -d '{\"state\":\"done\"}' http://127.0.0.1:4789/event >/dev/null 2>&1 || true",
+            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 -H 'Content-Type: application/json' -d '{\"state\":\"done\"}' http://127.0.0.1:4789/event >/dev/null 2>&1 || true",
             "async": true,
             "timeout": 5
           }
@@ -77,7 +77,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl -s -m 1 -H 'Content-Type: application/json' -d '{\"state\":\"idle\",\"label\":\"Need input!\"}' http://127.0.0.1:4789/event >/dev/null 2>&1 || true",
+            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 -H 'Content-Type: application/json' -d '{\"state\":\"idle\",\"label\":\"Need input!\"}' http://127.0.0.1:4789/event >/dev/null 2>&1 || true",
             "async": true,
             "timeout": 5
           }
@@ -88,7 +88,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl -s -m 1 -H 'Content-Type: application/json' -d '{\"state\":\"idle\"}' http://127.0.0.1:4789/event >/dev/null 2>&1 || true",
+            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 -H 'Content-Type: application/json' -d '{\"state\":\"idle\"}' http://127.0.0.1:4789/event >/dev/null 2>&1 || true",
             "async": true,
             "timeout": 5
           }

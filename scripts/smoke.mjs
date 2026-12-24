@@ -49,6 +49,14 @@ try {
       check(`POST /event ${state}`, response.status === 200);
       await sleep(250);
     }
+    for (const agent of ['claude', 'codex', 'grok', 'antigravity']) {
+      const response = await fetch(`${base}/hook/${agent}/PreToolUse`, {
+        method: 'POST',
+        body: '{"tool_name":"Bash"}',
+      });
+      check(`POST /hook/${agent}`, response.status === 200 && (await response.text()) === '{}');
+      await sleep(250);
+    }
     check('rejects an unknown state', (await post('{"state":"nap"}')).status === 400);
     check('rejects broken JSON', (await post('{')).status === 400);
   }
