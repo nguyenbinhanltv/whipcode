@@ -1,5 +1,5 @@
 import { homedir } from 'node:os';
-import { MAX_LABEL_LENGTH, type Agent, type OverlayEvent, type Problem } from '../shared/types';
+import { MAX_LABEL_LENGTH, type Agent, type OverlayEvent, type Problem, type TaskCount } from '../shared/types';
 import { RecentMap } from './recent';
 
 /**
@@ -7,9 +7,8 @@ import { RecentMap } from './recent';
  *
  * Field names differ (`tool_name`, `toolName`, `toolCall.name`) and so do event spellings
  * (`PreToolUse`, `pre_tool_use`), but the events mean the same thing, so everything is
- * normalised first and mapped once. Only names, session ids, the name of the working folder
- * and error flags are read: prompts, commands and file contents in the payload are never kept
- * or logged.
+ * normalised first and mapped once. Only names, ids, the name of the working folder and flags
+ * are read: prompts, commands, tasks and file contents in the payload are never kept or logged.
  */
 
 type Json = Record<string, unknown>;
@@ -226,8 +225,15 @@ interface Last {
   project: string;
 }
 
+/** The ids on a session's own list of tasks. */
+interface TaskList {
+  open: Set<string>;
+  done: Set<string>;
+}
+
 export class AgentHooks {
   private readonly last = new RecentMap<Last>();
+  private readonly tasks = new RecentMap<TaskList>();
 
   /**
    * `eventName` comes from the URL, for agents whose payload does not name its event.
@@ -247,11 +253,12 @@ export class AgentHooks {
       payload = {};
     }
     const event = squash(eventName ?? text(payload, 'hook_event_name', 'hookEventName'));
+    // A subagent shares its parent's session id, but works and asks for permission on its own.
+    const parent = text(payload, 'session_id', 'sessionId', 'conversationId').slice(0, MAX_ID);
+    this.countTasks(`${agent}/${parent}`, event, payload);
     const state = toState(agent, event, payload);
     if (!state) return [];
 
-    // A subagent shares its parent's session id, but works and asks for permission on its own.
-    const parent = text(payload, 'session_id', 'sessionId', 'conversationId').slice(0, MAX_ID);
     const subagent = text(payload, 'agent_id').slice(0, MAX_ID);
     const session = subagent === '' ? parent : `${parent}/${subagent}`;
     const key = `${agent}/${session}`;
@@ -261,9 +268,18 @@ export class AgentHooks {
     const events: OverlayEvent[] = [];
     if (!last || !isOutdated(event, next, last)) {
       this.last.set(key, next);
-      events.push({ agent, session, ...state, ...(project ? { project } : {}) });
+      const tasks = this.taskCount(`${agent}/${parent}`);
+      events.push({
+        agent,
+        session,
+        ...state,
+        ...(project ? { project } : {}),
+        ...(tasks ? { tasks } : {}),
+        ...(event === 'sessionend' ? { gone: true } : {}),
+      });
     }
     if (event === 'sessionend') {
+      this.tasks.delete(key);
       // Subagents that were cut off never report that they stopped.
       for (const other of [...this.last.keys()]) {
         if (!other.startsWith(`${key}/`)) continue;
@@ -273,6 +289,32 @@ export class AgentHooks {
     }
     return events;
   }
+
+  private countTasks(key: string, event: string, payload: Json): void {
+    let id = text(payload, 'task_id').slice(0, MAX_ID);
+    let change = { taskcreated: 'open', taskcompleted: 'done' }[event];
+    if (event === 'posttooluse' && toolName(payload) === 'taskupdate') {
+      // Dropped tasks have no event of their own.
+      const input = asObject(payload['tool_input']);
+      id = text(input, 'taskId').slice(0, MAX_ID);
+      if (text(input, 'status') === 'deleted') change = 'deleted';
+    }
+    if (!change || id === '') return;
+    const list = this.tasks.get(key) ?? { open: new Set(), done: new Set() };
+    // A finished list makes way for the next one.
+    if (change === 'open' && list.open.size === 0) list.done.clear();
+    list.open.delete(id);
+    list.done.delete(id);
+    if (change === 'open') list.open.add(id);
+    if (change === 'done') list.done.add(id);
+    this.tasks.set(key, list);
+  }
+
+  private taskCount(key: string): TaskCount | null {
+    const list = this.tasks.get(key);
+    const total = list ? list.open.size + list.done.size : 0;
+    return list && total > 0 ? { done: list.done.size, total } : null;
+  }
 }
 
 /** Whether `next` says less about the session than what is already known. */
@@ -280,8 +322,6 @@ function isOutdated(event: string, next: Last, last: Last): boolean {
   // `Allow Bash?` says more than the notification that follows it.
   if (next.state === NEEDS_INPUT) return event === 'notification' && asks(last.state);
   if (asks(next.state)) return false;
-  // One-shot runs close right after finishing. Done clears itself, so let it play out.
-  if (event === 'sessionend') return last.state === DONE;
   const late = next.at - last.at < LATE_MS;
   if (event === 'pretooluse') return late && (asks(last.state) || last.state === DONE);
   if (event !== 'posttooluse' && event !== 'posttoolusefailure') return false;

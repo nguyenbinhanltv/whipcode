@@ -25,7 +25,22 @@ export interface OverlayEvent {
   problem?: Problem;
   /** The app this session runs in is known and can be brought to the front. */
   canOpen?: boolean;
+  /** How far it is with its own list of tasks. */
+  tasks?: TaskCount;
+  /** What you want to hear from this session. */
+  mark?: Mark;
+  /** The session has been closed. */
+  gone?: boolean;
 }
+
+export interface TaskCount {
+  done: number;
+  total: number;
+}
+
+/** Always at a desk, or never heard. */
+export const MARKS = ['pinned', 'muted'] as const;
+export type Mark = (typeof MARKS)[number];
 
 /** Out of usage, no access to the account, or trouble on the other end. */
 export type Problem = 'limit' | 'account' | 'server';
@@ -58,7 +73,11 @@ export interface OverlaySettings {
   reduceMotion: boolean;
   /** Minutes without news before a busy session counts as silent, or 0 for never. */
   silenceAfter: number;
+  /** How many sessions may have a desk at the same time. */
+  desks: number;
 }
+
+export const MAX_DESKS = 3;
 
 /**
  * Logical scene size in art pixels, and how many CSS pixels each one covers at each
@@ -92,6 +111,7 @@ export interface WhipperApi {
   recordCoffee(endedStrike: boolean): void;
   /** Brings the app a session runs in to the front. */
   openSession(agent: Agent, session: string): void;
+  markSession(agent: Agent, session: string, mark: Mark | null): void;
   setInteractive(interactive: boolean): void;
   dragStart(): void;
   dragMove(): void;
@@ -109,6 +129,7 @@ export const IPC = {
   recordHit: 'whipper:record-hit',
   recordCoffee: 'whipper:record-coffee',
   openSession: 'whipper:open-session',
+  markSession: 'whipper:mark-session',
   setInteractive: 'whipper:set-interactive',
   dragStart: 'whipper:drag-start',
   dragMove: 'whipper:drag-move',

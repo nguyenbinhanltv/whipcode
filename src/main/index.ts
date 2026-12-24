@@ -12,8 +12,10 @@ import {
 import {
   AGENTS,
   IPC,
+  MARKS,
   type Agent,
   type InitPayload,
+  type Mark,
   type OverlayEvent,
   type OverlaySettings,
   type SpriteSources,
@@ -21,6 +23,7 @@ import {
 import { HookInstaller, TARGETS } from './hook-installer';
 import { startHookServer, type HookServer } from './hook-server';
 import { HostApps } from './host-apps';
+import { Journal } from './journal';
 import { registerWhipHotkey, unregisterHotkeys } from './hotkey';
 import { isQuiet } from './quiet-hours';
 import { RecentMap } from './recent';
@@ -85,6 +88,10 @@ async function main(): Promise<void> {
   };
 
   const hosts = new HostApps();
+  const marks = new RecentMap<Mark>();
+  const journal = new Journal(join(app.getPath('userData'), 'journal.json'), () =>
+    store.get('journal'),
+  );
 
   /** Tells you what a session needs while the overlay is hidden and cannot. */
   const notify = (event: OverlayEvent, kind: ReminderKind = 'question'): void => {
@@ -128,7 +135,9 @@ async function main(): Promise<void> {
     }
     send(IPC.event, event);
     reminders.hear(event);
-    if ((isQuestion(event) || event.problem) && !overlay.visible) notify(event);
+    journal.hear(event);
+    const wanted = (isQuestion(event) || event.problem) && event.mark !== 'muted';
+    if (wanted && !overlay.visible) notify(event);
     if (event.state === 'done') {
       stats.finish(event.agent);
       refreshTray();
@@ -153,6 +162,7 @@ async function main(): Promise<void> {
     weapon: store.get('weapon'),
     reduceMotion: store.get('reduceMotion'),
     silenceAfter: store.get('silenceAfter'),
+    desks: store.get('desks'),
   });
   const change = (changes: Partial<StoreData>): void => {
     store.update(changes);
@@ -239,6 +249,10 @@ async function main(): Promise<void> {
       app.setLoginItemSettings({ openAtLogin: !openAtLogin() });
       refreshTray();
     },
+    clearJournal: () => {
+      journal.clear();
+      refreshTray();
+    },
     editSettings: () => void shell.openPath(store.path),
     checkForUpdates: () => void checkForUpdates(),
     quit: () => app.quit(),
@@ -260,17 +274,25 @@ async function main(): Promise<void> {
         unlocked: ACHIEVEMENTS.filter((a) => a.reached(stats.totals)).map((a) => a.title),
         locked: ACHIEVEMENTS.filter((a) => !a.reached(stats.totals)),
       },
+      journal: journal.report(),
       openAtLogin: openAtLogin(),
     });
   }
   refreshTray();
 
+  let shownQuiet = quiet;
+  let shownJournal = '';
   const clock = setInterval(() => {
     const now = isQuiet(store.get('quietHours'));
-    if (now === quiet) return;
-    quiet = now;
-    send(IPC.settings, settings());
-    refreshTray();
+    if (now !== quiet) {
+      quiet = now;
+      send(IPC.settings, settings());
+    }
+    // Time in the journal passes by itself. An open menu is only replaced when it has to be.
+    const written = JSON.stringify(journal.report());
+    if (now !== shownQuiet || written !== shownJournal) refreshTray();
+    shownQuiet = now;
+    shownJournal = written;
   }, CLOCK_MS);
 
   ipcMain.handle(
@@ -301,6 +323,24 @@ async function main(): Promise<void> {
       hosts.show({ agent: agent as Agent, session });
     }
   });
+  ipcMain.on(
+    IPC.markSession,
+    (_event: IpcMainEvent, agent: unknown, session: unknown, wanted: unknown) => {
+      if (!AGENTS.includes(agent as Agent) || typeof session !== 'string') return;
+      const key = `${agent as Agent}/${session}`;
+      const mark = MARKS.find((one) => one === wanted);
+      if (mark) marks.set(key, mark);
+      else marks.delete(key);
+      // So that a reload, and a reminder that is already due, know about it.
+      for (const [other, event] of [...lastEvents]) {
+        if (other !== key && !other.startsWith(`${key}/`)) continue;
+        const { mark: _, ...rest } = event;
+        const next = mark ? { ...rest, mark } : rest;
+        lastEvents.set(other, next);
+        reminders.hear(next);
+      }
+    },
+  );
   ipcMain.on(IPC.hide, () => overlay.hide());
 
   // Rebuilding the menu for every hit of a combo would be wasteful.
@@ -320,6 +360,7 @@ async function main(): Promise<void> {
     if (trayTimer) clearTimeout(trayTimer);
     reminders.clear();
     stats.flush();
+    journal.flush();
     tray.destroy();
     void hookServer?.close();
   });
@@ -327,7 +368,16 @@ async function main(): Promise<void> {
   try {
     hookServer = await startHookServer(port, (event, hostApp) => {
       if (process.platform === 'darwin') hosts.remember(event, hostApp);
-      broadcast(hosts.has(event) ? { ...event, canOpen: true } : event);
+      // A mark on a session holds for its subagents as well.
+      const key = `${event.agent}/${event.session.split('/')[0]}`;
+      const mark = marks.get(key);
+      if (event.gone) marks.delete(key);
+      else if (mark) marks.set(key, mark);
+      broadcast({
+        ...event,
+        ...(hosts.has(event) ? { canOpen: true } : {}),
+        ...(mark ? { mark } : {}),
+      });
     });
     hookStatus = `Hooks: ${hookServer.url.replace('http://', '')}`;
     console.log(`[hooks] listening on ${hookServer.url}`);

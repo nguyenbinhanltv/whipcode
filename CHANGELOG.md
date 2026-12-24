@@ -2,6 +2,21 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.4.0] - 2026-12-24
+
+### Added
+
+- Up to three desks, so that several sessions are on screen at once. Click a bot to whip that one
+- Subagents are small bots that run errands around the desk
+- A flip chart with how many of a session's tasks are done (Claude Code)
+- Pin a session to a desk, or mute it, in the list you see when you hover a bot
+- A journal of how long agents worked on each project and waited for you, kept on your computer only
+
+### Changed
+
+- Two more hooks for Claude Code. Choose **Connect Agents** to update them
+- A subagent no longer counts as a session of its own
+
 ## [0.3.0] - 2026-12-24
 
 ### Added
@@ -64,5 +79,6 @@ Not published as a release.
 - A local hook server that follows Claude Code, Codex, Grok Build and Antigravity, with one state per session
 - Generated sounds and beep voices
 
+[0.4.0]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.4.0
 [0.3.0]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.3.0
 [0.2.0]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.2.0

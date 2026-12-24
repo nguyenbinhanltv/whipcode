@@ -1,16 +1,27 @@
-import type { Activity, Agent, OverlayEvent, Problem, WhipperState } from '../shared/types';
+import type {
+  Activity,
+  Agent,
+  Mark,
+  OverlayEvent,
+  Problem,
+  TaskCount,
+  WhipperState,
+} from '../shared/types';
 
 export type BaseState = Exclude<WhipperState, 'whip'>;
 
+/** What one session, or one subagent of it, is doing. */
 export interface AgentStatus {
   readonly agent: Agent;
   readonly session: string;
   readonly project: string | null;
   readonly canOpen: boolean;
+  readonly mark: Mark | null;
   readonly state: BaseState;
   readonly label: string | null;
   readonly activity: Activity | null;
   readonly problem: Problem | null;
+  readonly tasks: TaskCount | null;
   /** When this state began or was last confirmed, on the board's clock. */
   readonly since: number;
   /** When this session, or a subagent of it, last reported in. */
@@ -19,15 +30,20 @@ export interface AgentStatus {
   readonly turnSince: number | null;
   /** How many seconds the turn that just finished took. */
   readonly took: number | null;
+  /** Its subagents that are not resting. */
+  readonly helpers: readonly AgentStatus[];
 }
 
 type Writable<T> = { -readonly [K in keyof T]: T[K] };
 
-interface Slot extends Writable<AgentStatus> {
+interface Slot extends Writable<Omit<AgentStatus, 'helpers'>> {
+  helpers: Map<string, Slot>;
   /** What to go back to when an error clears. */
   afterError: BaseState;
   /** Position in the order of reports; higher is more recent. */
   seq: number;
+  /** When it last got a seat. */
+  seatedAt: number;
 }
 
 type Report = Omit<OverlayEvent, 'state' | 'label'>;
@@ -42,47 +58,83 @@ const WAITING_URGENT_FOR = 2 * 60;
 const WAITING_STALE_AFTER = 60 * 60;
 /** Two busy sessions take turns no faster than this, so the bot does not flicker. */
 const HOLD = 4;
+/** More than any other rank, so a pinned session never has to give up its seat. */
+const PINNED = 5;
 
 const blank = (agent: Agent, session: string, now: number): Slot => ({
   agent,
   session,
   project: null,
   canOpen: false,
+  mark: null,
   state: 'idle',
   label: null,
   activity: null,
   problem: null,
+  tasks: null,
   since: now,
   heard: now,
   turnSince: null,
   took: null,
+  helpers: new Map(),
   afterError: 'idle',
   seq: 0,
+  seatedAt: now,
 });
 
+const asks = ({ state, label }: Slot): boolean => state === 'idle' && label !== null;
+
 /**
- * Tracks every session separately and picks the one the bot should act out. It works with a
- * clock instead of frame times, because no frames are drawn while the overlay is hidden.
+ * Tracks every session separately and decides which ones get a desk. It works with a clock
+ * instead of frame times, because no frames are drawn while the overlay is hidden.
  */
 export class AgentBoard {
-  /** Sessions with something to show. Resting ones are dropped, except the one on screen. */
+  /** Sessions with something to show. Resting ones are dropped, except those with a seat. */
   private readonly slots = new Map<string, Slot>();
-  private shown: Slot;
-  private shownSince: number;
+  /** The first seat is never empty. The others are free while there is nobody to fill them. */
+  private seats: [Slot, ...(Slot | null)[]];
   private seq = 0;
 
   constructor(private readonly now = (): number => Date.now() / 1000) {
-    this.shown = blank('claude', '', this.now());
-    this.shownSince = this.now();
+    const first = blank('claude', '', this.now());
+    this.slots.set('claude/', first);
+    this.seats = [first];
+  }
+
+  /** How many sessions can be on screen at once. */
+  resize(count: number): void {
+    const [first, ...others] = this.seats;
+    if (count === this.seats.length) return;
+    this.seats = [first, ...Array.from({ length: count - 1 }, (_, i) => others[i] ?? null)];
+    this.choose();
+  }
+
+  get seated(): (AgentStatus | null)[] {
+    return this.seats.map((slot) => slot && this.present(slot));
+  }
+
+  /** The seat of the session that matters most right now. */
+  get currentSeat(): number {
+    const ranks = this.seats.map((slot) => (slot ? this.rank(slot) : -1));
+    return ranks.indexOf(Math.max(...ranks));
   }
 
   get current(): AgentStatus {
-    return this.shown;
+    return this.present(this.seats[this.currentSeat] ?? this.seats[0]);
   }
 
-  /** Every session that is not resting, in the order they appeared. */
+  /** Every session that is not resting, and the pinned ones, in the order they appeared. */
   get active(): AgentStatus[] {
-    return [...this.slots.values()].filter((slot) => this.rank(slot) > 0);
+    return [...this.slots.values()]
+      .filter((slot) => this.weight(slot) > 0)
+      .map((slot) => this.present(slot));
+  }
+
+  /** Active sessions without a seat. */
+  get standing(): number {
+    return [...this.slots.values()].filter(
+      (slot) => this.weight(slot) > 0 && !this.seats.includes(slot),
+    ).length;
   }
 
   /** Seconds since `time`, never negative even if the system clock was set back. */
@@ -90,43 +142,71 @@ export class AgentBoard {
     return Math.max(0, this.now() - time);
   }
 
-  /** Records a session's new state and returns whether that session is on screen. */
+  /** Records a session's new state and returns whether that session itself is on screen. */
   report(event: Report, state: BaseState, label: string | null): boolean {
-    const { agent, session, project, activity, newTurn, turnOver, problem, canOpen } = event;
+    const { agent, project, activity, newTurn, turnOver, problem, tasks } = event;
+    const now = this.now();
+    const slash = event.session.indexOf('/');
+    const session = slash < 0 ? event.session : event.session.slice(0, slash);
     const key = `${agent}/${session}`;
-    const slot = this.slots.get(key) ?? blank(agent, session, this.now());
-    this.slots.set(key, slot);
-    if (turnOver) slot.afterError = 'idle';
-    else if (state === 'error' && slot.state !== 'error') {
-      slot.afterError = slot.state === 'working' ? 'working' : 'idle';
+    const owner = this.slots.get(key) ?? blank(agent, session, now);
+    this.slots.set(key, owner);
+    let slot = owner;
+    if (slash >= 0) {
+      slot = owner.helpers.get(event.session) ?? blank(agent, event.session, now);
+      owner.helpers.set(event.session, slot);
     }
-    if (newTurn) slot.turnSince = null;
-    this.set(slot, state, label);
-    slot.activity = activity ?? null;
-    slot.problem = problem ?? null;
-    slot.project = project ?? slot.project;
-    slot.canOpen = canOpen ?? slot.canOpen;
-    slot.heard = slot.since;
-    const parent = this.slots.get(`${agent}/${session.split('/')[0]}`);
-    if (parent) parent.heard = slot.since;
+    owner.project = project ?? owner.project;
+    owner.canOpen = event.canOpen ?? owner.canOpen;
+    owner.tasks = tasks ?? null;
+    owner.mark = event.mark ?? null;
+    owner.heard = now;
     this.seq += 1;
-    slot.seq = this.seq;
+    owner.seq = this.seq;
+
+    // One-shot runs close right after finishing. Done clears itself, so let it play out.
+    if (!(event.gone && slot.state === 'done')) {
+      if (turnOver) slot.afterError = 'idle';
+      else if (state === 'error' && slot.state !== 'error') {
+        slot.afterError = slot.state === 'working' ? 'working' : 'idle';
+      }
+      if (newTurn) slot.turnSince = null;
+      this.set(slot, state, label);
+      slot.activity = activity ?? null;
+      slot.problem = problem ?? null;
+      slot.heard = now;
+    }
+    if (event.gone && slot === owner) owner.mark = null;
     this.choose();
-    return slot === this.shown;
+    return slot === owner && this.seats.includes(owner);
+  }
+
+  /** Pins a session, mutes it, or neither. */
+  mark(agent: Agent, session: string, mark: Mark | null): void {
+    const slot = this.slots.get(`${agent}/${session}`);
+    if (!slot) return;
+    slot.mark = mark;
+    this.choose();
   }
 
   update(): void {
     for (const slot of this.slots.values()) {
-      const age = this.since(slot.since);
-      if (slot.state === 'done' && age > DONE_FOR) this.set(slot, 'idle', null);
-      else if (slot.state === 'error' && age > ERROR_FOR) this.settle(slot);
-      else if (slot.state === 'working' && this.since(slot.heard) > WORKING_STALE_AFTER) {
-        this.set(slot, 'idle', null);
-      } else if (slot.label !== null && slot.state === 'idle' && age > WAITING_STALE_AFTER) {
-        this.set(slot, 'idle', null);
-      }
+      this.age(slot);
+      for (const helper of slot.helpers.values()) this.age(helper);
     }
     this.choose();
+  }
+
+  /** Lets passing states pass. */
+  private age(slot: Slot): void {
+    const age = this.since(slot.since);
+    if (slot.state === 'done' && age > DONE_FOR) this.set(slot, 'idle', null);
+    else if (slot.state === 'error' && age > ERROR_FOR) this.settle(slot);
+    else if (slot.state === 'working' && this.since(slot.heard) > WORKING_STALE_AFTER) {
+      this.set(slot, 'idle', null);
+    } else if (asks(slot) && age > WAITING_STALE_AFTER) {
+      this.set(slot, 'idle', null);
+    }
   }
 
   /** Back to work after an error, or a note on the screen when only you can fix it. */
@@ -158,26 +238,87 @@ export class AgentBoard {
     }
   }
 
+  /** A session as the overlay shows it: when a subagent asks something, the session asks. */
+  private present(slot: Slot): AgentStatus {
+    const helpers = [...slot.helpers.values()].map((one) => ({ ...one, helpers: [] }));
+    const asking = asks(slot) ? undefined : [...slot.helpers.values()].find(asks);
+    if (!asking) return { ...slot, helpers };
+    const { state, label, since } = asking;
+    return { ...slot, state, label, since, activity: null, problem: null, took: null, helpers };
+  }
+
   private choose(): void {
-    let best = this.shown;
+    const { seats } = this;
     for (const slot of this.slots.values()) {
-      const lead = this.rank(slot) - this.rank(best);
-      if (lead > 0 || (lead === 0 && slot.seq > best.seq)) best = slot;
+      for (const [key, helper] of slot.helpers) {
+        if (this.rankAlone(helper) === 0) slot.helpers.delete(key);
+      }
     }
-    // When everyone rests, stay with whoever was active last.
-    const [next, now] = [this.rank(best), this.rank(this.shown)];
-    const turn = next === now && next > 0 && this.since(this.shownSince) >= HOLD;
-    if (best !== this.shown && (next > now || turn)) {
-      this.shown = best;
-      this.shownSince = this.now();
+    for (let i = 1; i < seats.length; i++) {
+      const slot = seats[i];
+      if (slot && this.weight(slot) === 0) seats[i] = null;
+    }
+    const waiting = [...this.slots.values()]
+      .filter((slot) => this.weight(slot) > 0 && !seats.includes(slot))
+      .sort((a, b) => this.weight(b) - this.weight(a) || b.seq - a.seq);
+    for (const slot of waiting) {
+      const seat = this.seatFor(slot);
+      if (seat !== null) this.sit(slot, seat);
+    }
+    // The first desk is the one nobody can miss, so it should not be the one that sleeps.
+    if (this.weight(seats[0]) === 0) {
+      const last = seats.findLastIndex((slot, i) => i > 0 && slot !== null);
+      const slot = seats[last];
+      if (last > 0 && slot) {
+        this.sit(slot, 0);
+        seats[last] = null;
+      }
     }
     for (const [key, slot] of this.slots) {
-      if (this.rank(slot) === 0 && slot !== this.shown) this.slots.delete(key);
+      if (this.weight(slot) === 0 && !seats.includes(slot)) this.slots.delete(key);
     }
   }
 
+  /** A free seat, or one whose session matters less than `slot` does. */
+  private seatFor(slot: Slot): number | null {
+    const { seats } = this;
+    if (this.weight(seats[0]) === 0) return 0;
+    const free = seats.indexOf(null);
+    if (free > 0) return free;
+    let least = 0;
+    seats.forEach((other, i) => {
+      const best = seats[least];
+      if (!other || !best) return;
+      const lead = this.weight(best) - this.weight(other) || best.seatedAt - other.seatedAt;
+      if (lead > 0) least = i;
+    });
+    const other = seats[least] ?? seats[0];
+    const lead = this.weight(slot) - this.weight(other);
+    if (lead > 0) return least;
+    // With one desk, equally busy sessions take turns. With more, that would be unrest.
+    const turn = seats.length === 1 && this.weight(slot) < PINNED && slot.seq > other.seq;
+    return lead === 0 && turn && this.since(other.seatedAt) >= HOLD ? least : null;
+  }
+
+  private sit(slot: Slot, seat: number): void {
+    this.seats[seat] = slot;
+    slot.seatedAt = this.now();
+  }
+
+  /** What a session's claim to a seat is worth. Zero means that it needs none. */
+  private weight(slot: Slot): number {
+    return slot.mark === 'pinned' ? PINNED : this.rank(slot);
+  }
+
+  private rank(slot: Slot): number {
+    let rank = this.rankAlone(slot);
+    for (const helper of slot.helpers.values()) rank = Math.max(rank, this.rankAlone(helper));
+    // You have said that this one does not matter.
+    return slot.mark === 'muted' ? Math.min(rank, 1) : rank;
+  }
+
   /** Waiting for you, then working, then a passing done or error, then resting. */
-  private rank({ state, label, since }: Slot): number {
+  private rankAlone({ state, label, since }: Slot): number {
     if (state === 'working') return 3;
     if (state === 'done' || state === 'error') return 2;
     if (label === null) return 0;

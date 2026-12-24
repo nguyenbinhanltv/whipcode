@@ -113,12 +113,47 @@ body {
 }
 
 #sessions li {
+  display: flex;
+  align-items: center;
+}
+
+#sessions span {
+  flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+#sessions button {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-left: 4px;
+  padding: 3px;
+  border: 0;
+  background: transparent;
+  color: var(--paper);
+  opacity: 0.35;
+  cursor: pointer;
+}
+
+#sessions button:hover,
+#sessions button.on {
+  opacity: 1;
+}
+
+#sessions button.on {
+  color: #ffd166;
+}
+
+#sessions svg {
+  display: block;
+  fill: currentColor;
+  shape-rendering: crispEdges;
+  pointer-events: none;
+}
+
 #sessions i {
-  display: inline-block;
+  flex: none;
   width: 8px;
   height: 8px;
   margin-right: 7px;

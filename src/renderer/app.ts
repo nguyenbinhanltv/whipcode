@@ -1,8 +1,10 @@
 import {
   AGENTS,
+  MARKS,
   MIN_SCENE_WIDTH,
   SCENE_HEIGHT,
   type Agent,
+  type Mark,
   type OverlayEvent,
   type OverlaySettings,
   type SpriteSources,
@@ -35,14 +37,13 @@ const SESSIONS_REFRESH_MS = 500;
 const MAX_SESSIONS_LISTED = 7;
 /** How often to look whether it is dark, or another season. */
 const CALENDAR_MS = 60_000;
-/** From the right edge to the left side of the rack, in art pixels. */
-const BOT_SIDE_WIDTH = 86;
+/** How far a bubble can stick out to the left of the last desk, in art pixels. */
+const BUBBLE_REACH = 50;
 /** How far from a drawn pixel, in art pixels, a click still counts. */
 const HIT_SLOP = 2;
 const HIT_ALPHA = 128;
-/** How far each character's clickable area reaches from its edge of the screen, in art pixels. */
+/** How far the dev's clickable area reaches from the edge of the screen, in art pixels. */
 const DEV_REACH = 96;
-const BOT_REACH = 136;
 
 function byId<T extends HTMLElement>(id: string, type: new () => T): T {
   const element = document.getElementById(id);
@@ -67,7 +68,6 @@ function sizeCanvas(): number {
   canvas.height = SCENE_HEIGHT;
   canvas.style.width = `${width * scale}px`;
   canvas.style.height = `${SCENE_HEIGHT * scale}px`;
-  sessionList.style.right = `${BOT_SIDE_WIDTH * scale}px`;
   return width;
 }
 
@@ -76,6 +76,37 @@ function sceneContext(): CanvasRenderingContext2D {
   const context = canvas.getContext('2d', { willReadFrequently: true });
   if (!context) throw new Error('2D canvas is not available');
   return context;
+}
+
+const MARK_ICONS: Record<Mark, { path: string; on: string; off: string }> = {
+  pinned: {
+    path: 'M3 0h3v1h-1v3h2v1h-2v4h-1v-4h-2v-1h2v-3h-1z',
+    on: 'Let go of this session',
+    off: 'Keep this session at a desk',
+  },
+  muted: {
+    path: 'M3 1h1v7H3zM2 2h1v5H2zM0 3h2v3H0zM5 3h1v1H5zM8 3h1v1H8zM6 4h2v1H6zM5 5h1v1H5zM8 5h1v1H8z',
+    on: 'Hear this session again',
+    off: 'Do not hear this session',
+  },
+};
+
+function markButton(mark: Mark, on: boolean): HTMLButtonElement {
+  const icon = MARK_ICONS[mark];
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.dataset['mark'] = mark;
+  button.classList.toggle('on', on);
+  button.title = on ? icon.on : icon.off;
+  button.setAttribute('aria-label', button.title);
+  button.setAttribute('aria-pressed', String(on));
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 9 9');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', icon.path);
+  svg.append(path);
+  button.append(svg);
+  return button;
 }
 
 function runLoop(scene: Scene, ctx: CanvasRenderingContext2D): () => void {
@@ -119,11 +150,17 @@ function toScene(clientX: number, clientY: number): { x: number; y: number } {
   };
 }
 
-function overScene(ctx: CanvasRenderingContext2D, clientX: number, clientY: number): boolean {
+/** `reach` is how far the desks extend from the right edge, in art pixels. */
+function overScene(
+  ctx: CanvasRenderingContext2D,
+  clientX: number,
+  clientY: number,
+  reach: number,
+): boolean {
   const { x, y } = toScene(clientX, clientY);
   if (x < 0 || y < 0 || x >= canvas.width || y >= SCENE_HEIGHT) return false;
   // The lash flying past the middle of the screen must not catch clicks.
-  if (x > DEV_REACH && x < canvas.width - BOT_REACH) return false;
+  if (x > DEV_REACH && x < canvas.width - reach) return false;
   const size = HIT_SLOP * 2 + 1;
   const { data } = ctx.getImageData(x - HIT_SLOP, y - HIT_SLOP, size, size);
   for (let i = 3; i < data.length; i += 4) {
@@ -136,7 +173,7 @@ function overScene(ctx: CanvasRenderingContext2D, clientX: number, clientY: numb
 function wireMouse(
   ctx: CanvasRenderingContext2D,
   scene: Scene,
-  onWhip: () => void,
+  onWhip: (x?: number) => void,
   onCoffee: () => void,
 ): void {
   const api = window.whipper;
@@ -150,20 +187,27 @@ function wireMouse(
     api.setInteractive(next);
     document.body.classList.toggle('hot', next);
   };
+  const over = ({ clientX, clientY }: MouseEvent): boolean =>
+    overScene(ctx, clientX, clientY, scene.deskWidth + BUBBLE_REACH);
   let listed: SessionRow[] = [];
   const listSessions = (): void => {
     const show = toolbar.classList.contains('visible') && !toolbar.classList.contains('at-dev');
     const { sessions } = scene;
     sessionList.classList.toggle('visible', show && sessions.length > 0);
     if (!show) return;
+    // Next to the last desk in use, so that it covers none of them.
+    const scale = canvas.clientWidth / canvas.width;
+    sessionList.style.right = `${scene.deskWidth * scale}px`;
     listed = sessions.slice(0, MAX_SESSIONS_LISTED);
-    const items = listed.map(({ agent, name, text, canOpen }) => {
+    const items = listed.map((row) => {
       const item = document.createElement('li');
-      item.classList.toggle('open', canOpen);
-      if (canOpen) item.title = 'Click to open its app';
+      item.classList.toggle('open', row.canOpen);
       const dot = document.createElement('i');
-      dot.style.background = BOT_COLORS[agent].light;
-      item.append(dot, `${name}: ${text}`);
+      dot.style.background = BOT_COLORS[row.agent].light;
+      const text = document.createElement('span');
+      text.textContent = `${row.name}: ${row.text}`;
+      if (row.canOpen) text.title = 'Click to open its app';
+      item.append(dot, text, ...MARKS.map((mark) => markButton(mark, row.mark === mark)));
       return item;
     });
     const hidden = sessions.length - items.length;
@@ -181,8 +225,17 @@ function wireMouse(
   };
   // The list is rebuilt all the time, so a click that waits for the button to come up gets lost.
   sessionList.addEventListener('pointerdown', (event) => {
-    const item = event.target instanceof Element ? event.target.closest('li') : null;
-    if (event.button === 0 && item) open(listed[[...sessionList.children].indexOf(item)]);
+    if (event.button !== 0 || !(event.target instanceof Element)) return;
+    const item = event.target.closest('li');
+    const row = item && listed[[...sessionList.children].indexOf(item)];
+    if (!row) return;
+    const clicked = event.target.closest('button')?.dataset['mark'];
+    const mark = MARKS.find((one) => one === clicked);
+    if (!mark) return void open(row);
+    const next = row.mark === mark ? null : mark;
+    scene.mark(row, next);
+    api.markSession(row.agent, row.session, next);
+    listSessions();
   });
   window.setInterval(listSessions, SESSIONS_REFRESH_MS);
   const showToolbar = (): void => {
@@ -205,7 +258,7 @@ function wireMouse(
   document.addEventListener('mousemove', (event) => {
     if (dragging) return;
     const onToolbar = overToolbar(event);
-    const hit = onToolbar || overScene(ctx, event.clientX, event.clientY);
+    const hit = onToolbar || over(event);
     setInteractive(hit);
     if (hit && !onToolbar) {
       toolbar.classList.toggle('at-dev', event.clientX < window.innerWidth / 2);
@@ -221,9 +274,9 @@ function wireMouse(
   });
 
   canvas.addEventListener('pointerdown', (event) => {
-    if (event.button !== 0 || !overScene(ctx, event.clientX, event.clientY)) return;
+    if (event.button !== 0 || !over(event)) return;
     const { x, y } = toScene(event.clientX, event.clientY);
-    if (!open(scene.openableAt(x, y))) onWhip();
+    if (!open(scene.openableAt(x, y))) onWhip(x);
   });
 
   handle.addEventListener('pointerdown', (event) => {
@@ -244,7 +297,7 @@ function wireMouse(
     hideToolbarSoon();
   });
 
-  byId('whip', HTMLButtonElement).addEventListener('click', onWhip);
+  byId('whip', HTMLButtonElement).addEventListener('click', () => onWhip());
   byId('coffee', HTMLButtonElement).addEventListener('click', onCoffee);
   muteButton.addEventListener('click', () => api.toggleMute());
   byId('hide', HTMLButtonElement).addEventListener('click', () => {
@@ -255,7 +308,7 @@ function wireMouse(
   document.addEventListener('contextmenu', (event) => {
     event.preventDefault();
     const onBot = event.target === canvas && event.clientX > window.innerWidth / 2;
-    if (onBot && overScene(ctx, event.clientX, event.clientY)) onCoffee();
+    if (onBot && over(event)) onCoffee();
   });
 }
 
@@ -305,11 +358,12 @@ async function start(): Promise<void> {
     scene.weapon = current.weapon;
     scene.outfit = outfit;
     scene.dark = isDark(new Date());
-    scene.dress(await loadSheets(sprites, look()));
+    scene.sheets = await loadSheets(sprites, look());
   };
   await dress();
   const stillness = window.matchMedia('(prefers-reduced-motion: reduce)');
   const showLess = (): void => {
+    scene.deskLimit = current.desks;
     scene.calm = current.reduceMotion || stillness.matches;
     scene.silenceAfter = current.silenceAfter;
   };
@@ -352,7 +406,10 @@ async function start(): Promise<void> {
   wireMouse(
     ctx,
     scene,
-    () => deliver({ agent: 'claude', session: '', state: 'whip' }),
+    (x) => {
+      scene.whip(x);
+      wake();
+    },
     () => {
       scene.coffee();
       wake();

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import {
+  MAX_DESKS,
   SCENE_SCALES,
   VOLUMES,
   WEAPONS,
@@ -34,6 +35,8 @@ export interface StoreData extends Omit<OverlaySettings, 'quiet'> {
   alwaysOnTop: boolean;
   /** Bring open questions up again after a while. */
   remindQuestions: boolean;
+  /** Note down how long agents worked and waited, per project. */
+  journal: boolean;
   /** Top-left corner of the overlay, or null while it sits at the bottom of the main display. */
   position: { x: number; y: number } | null;
 }
@@ -55,6 +58,8 @@ const DEFAULTS: StoreData = {
   reduceMotion: false,
   remindQuestions: true,
   silenceAfter: 5,
+  desks: MAX_DESKS,
+  journal: true,
   position: null,
 };
 
@@ -94,6 +99,8 @@ function parse(raw: unknown): StoreData {
     reduceMotion: flag('reduceMotion'),
     remindQuestions: flag('remindQuestions'),
     silenceAfter: within(data['silenceAfter'], 0, 120, DEFAULTS.silenceAfter),
+    desks: within(data['desks'], 1, MAX_DESKS, DEFAULTS.desks),
+    journal: flag('journal'),
     position:
       position && Number.isFinite(position.x) && Number.isFinite(position.y)
         ? { x: Math.round(position.x as number), y: Math.round(position.y as number) }

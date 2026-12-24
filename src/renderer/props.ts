@@ -1,18 +1,12 @@
-import type { Activity, Problem, Weapon } from '../shared/types';
+import type { Activity, Problem, TaskCount, Weapon } from '../shared/types';
 import type { AgentStatus } from './agents';
-import { drawSmallText, smallTextWidth } from './font';
+import { drawOutlinedText, drawSmallText, smallTextWidth } from './font';
 import { BOT_COLORS } from './sprites';
+import { INK, box, type Ctx } from './stage';
 
 /** Small things around the characters. Like them, all of it is drawn in code. */
 
-const INK = '#1d1a26';
 
-type Ctx = CanvasRenderingContext2D;
-
-function box(ctx: Ctx, x: number, y: number, w: number, h: number, color: string): void {
-  ctx.fillStyle = color;
-  ctx.fillRect(x, y, w, h);
-}
 
 type Bitmap = readonly string[];
 type Palette = Record<string, string>;
@@ -331,5 +325,76 @@ function lightColor({ agent, state }: AgentStatus, time: number, index: number):
       return '#5ad19a';
     case 'working':
       return Math.floor(time * 2 + index * 0.7) % 2 === 0 ? light : body;
+  }
+}
+
+// -- Progress and subagents ----------------------------------------------------
+
+/** A flip chart with how many of the session's tasks are done. */
+export function drawProgress(ctx: Ctx, { done, total }: TaskCount, color: string): void {
+  const [x, y, width] = [44, 66, 29];
+  for (const leg of [x + 5, x + width - 7]) {
+    box(ctx, leg - 1, y + 17, 4, 14, INK);
+    box(ctx, leg, y + 17, 2, 13, '#c98d5e');
+  }
+  box(ctx, x - 1, y - 2, width + 2, 20, INK);
+  box(ctx, x, y - 1, width, 2, '#9aa0b0');
+  box(ctx, x, y + 1, width, 16, '#fff8f0');
+  const short = (count: number): string => (count > 99 ? '99' : String(count));
+  const text = `${short(done)}/${short(total)}`;
+  drawSmallText(ctx, text, x + Math.ceil((width - smallTextWidth(text)) / 2), y + 4, INK);
+  const full = width - 8;
+  box(ctx, x + 3, y + 11, full + 2, 4, INK);
+  box(ctx, x + 4, y + 12, full, 2, '#d8dcea');
+  const finished = done >= total;
+  box(ctx, x + 4, y + 12, Math.round((full * Math.min(done, total)) / total), 2, finished ? '#3fae6a' : color);
+}
+
+const HELPER: Bitmap = [
+  '.....y.....',
+  '.....b.....',
+  '.bbbbbbbbb.',
+  '.bbbbbbbbb.',
+  '.bwwwwwwwb.',
+  '.bwkwwwkwb.',
+  '.bwkwwwkwb.',
+  '.bwwwwwwwb.',
+  '.bbbbbbbbb.',
+];
+const HELPER_LEGS: readonly Bitmap[] = [
+  [...HELPER, '..dd...dd..', '..dd.......'],
+  [...HELPER, '..dd...dd..', '.......dd..'],
+];
+/** Where the helpers run: past the desk and back. */
+const TRACK = { from: 68, length: 80, speed: 26 } as const;
+
+/** A subagent: a small bot that runs errands around the desk. */
+export function drawHelper(
+  ctx: Ctx,
+  colors: { body: string; light: string; dark: string },
+  state: AgentStatus['state'],
+  index: number,
+  time: number,
+): void {
+  const { from, length, speed } = TRACK;
+  const palette = { b: colors.body, y: colors.light, d: colors.dark, w: '#fff8f0', k: INK };
+  if (state !== 'working') {
+    // It has stopped to ask you something, or it ran into trouble.
+    const x = from + 10 + index * 18;
+    const hop = Math.floor(time * 4) % 2;
+    plot(ctx, HELPER_LEGS[0] ?? HELPER, palette, x, 93 - hop);
+    drawOutlinedText(ctx, state === 'idle' ? '?' : '!', x - 2, 76 - hop, '#ffd166', INK);
+    return;
+  }
+  const way = (time * speed + index * 47) % (length * 2);
+  const back = way >= length;
+  const x = from + (back ? length * 2 - way : way);
+  const step = Math.floor(time * 8 + index) % 2;
+  plot(ctx, HELPER_LEGS[step] ?? HELPER, palette, x, 93 - step);
+  // It carries something on the way there, and comes back with empty hands.
+  if (!back) {
+    box(ctx, Math.round(x) + 4, 90 - step, 7, 6, INK);
+    box(ctx, Math.round(x) + 5, 91 - step, 5, 4, index % 2 === 0 ? '#ffffff' : '#ffd166');
+    box(ctx, Math.round(x) + 6, 92 - step, 3, 1, '#9aa0b0');
   }
 }

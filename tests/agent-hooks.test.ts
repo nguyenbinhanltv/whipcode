@@ -83,7 +83,7 @@ test('closing a session also clears the subagents it cut off', () => {
   send('PreToolUse', 'a', 'helper');
   send('PreToolUse', 'ab', 'helper');
   assert.deepEqual(send('Stop', 'a'), ['a:done']);
-  assert.deepEqual(send('SessionEnd', 'a'), ['a/helper:idle']);
+  assert.deepEqual(send('SessionEnd', 'a'), ['a:idle', 'a/helper:idle']);
   assert.deepEqual(send('SessionEnd', 'ab'), ['ab:idle', 'ab/helper:idle']);
 });
 
@@ -143,14 +143,13 @@ test('a late tool report does not undo a finished turn', () => {
   assert.equal(send('PreToolUse', 1300), 'working');
 });
 
-test('closing the session does not cut a celebration short', () => {
+test('only closing the session makes it gone', () => {
   const hooks = new AgentHooks();
-  const send = (hook_event_name: string): string | undefined =>
-    hooks.read('codex', undefined, JSON.stringify({ hook_event_name }))[0]?.state;
-  assert.equal(send('Stop'), 'done');
-  assert.equal(send('SessionEnd'), undefined);
-  assert.equal(send('UserPromptSubmit'), 'working');
-  assert.equal(send('SessionEnd'), 'idle');
+  const gone = (hook_event_name: string): boolean | undefined =>
+    hooks.read('codex', undefined, JSON.stringify({ hook_event_name }))[0]?.gone;
+  assert.equal(gone('Stop'), undefined);
+  assert.equal(gone('SessionEnd'), true);
+  assert.equal(gone('UserPromptSubmit'), undefined);
 });
 
 test('odd payloads never throw', () => {
@@ -241,4 +240,31 @@ test('a failed turn says why, and is over', () => {
       ['Turn failed', undefined],
     ],
   );
+});
+
+test('the tasks of a session are counted, not read', () => {
+  const hooks = new AgentHooks();
+  const send = (hook_event_name: string, rest: object = {}, session_id = 's') =>
+    hooks.read('claude', undefined, JSON.stringify({ hook_event_name, session_id, ...rest }))[0];
+  const create = (task_id: string): void => {
+    assert.equal(send('TaskCreated', { task_id, task_subject: 'secret' }), undefined);
+  };
+  const tasks = (): unknown => send('PostToolUse', { tool_name: 'Bash' })?.tasks;
+  const update = (taskId: string, status: string): unknown =>
+    send('PostToolUse', { tool_name: 'TaskUpdate', tool_input: { taskId, status } })?.tasks;
+
+  assert.equal(tasks(), undefined);
+  ['1', '2', '3'].forEach(create);
+  assert.deepEqual(tasks(), { done: 0, total: 3 });
+  send('TaskCompleted', { task_id: '1' });
+  assert.deepEqual(update('1', 'completed'), { done: 1, total: 3 });
+  assert.deepEqual(send('PreToolUse', { agent_id: 'helper' })?.tasks, { done: 1, total: 3 });
+  assert.equal(send('PreToolUse', {}, 'other')?.tasks, undefined);
+  assert.deepEqual(update('2', 'deleted'), { done: 1, total: 2 });
+  send('TaskCompleted', { task_id: '3' });
+  assert.deepEqual(tasks(), { done: 2, total: 2 });
+  // The next list starts from zero.
+  create('4');
+  assert.deepEqual(tasks(), { done: 0, total: 1 });
+  assert.ok(!JSON.stringify(send('Stop')).includes('secret'));
 });

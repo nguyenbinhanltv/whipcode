@@ -34,6 +34,7 @@ export class Reminders {
 
   hear(event: OverlayEvent): void {
     if (event.state === 'whip') return;
+    if (event.mark === 'muted') return this.forget(keyOf(event));
     // Any news from a session means its last question has been dealt with or replaced.
     this.watch(event);
     // A subagent's news shows that the session waiting for it is alive as well.

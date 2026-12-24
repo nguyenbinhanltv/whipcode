@@ -25,6 +25,7 @@ const api: WhipperApi = {
   recordHit: (combo) => ipcRenderer.send(IPC.recordHit, combo),
   recordCoffee: (endedStrike) => ipcRenderer.send(IPC.recordCoffee, endedStrike),
   openSession: (agent, session) => ipcRenderer.send(IPC.openSession, agent, session),
+  markSession: (agent, session, mark) => ipcRenderer.send(IPC.markSession, agent, session, mark),
   setInteractive: (interactive) => ipcRenderer.send(IPC.setInteractive, interactive),
   dragStart: () => ipcRenderer.send(IPC.dragStart),
   dragMove: () => ipcRenderer.send(IPC.dragMove),

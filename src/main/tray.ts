@@ -6,8 +6,9 @@ import {
   type MenuItemConstructorOptions,
   type NativeImage,
 } from 'electron';
-import { AGENTS, VOLUMES, WEAPONS, type Agent } from '../shared/types';
+import { AGENTS, MAX_DESKS, VOLUMES, WEAPONS, type Agent } from '../shared/types';
 import { TARGETS, type HookStatus } from './hook-installer';
+import type { JournalReport } from './journal';
 import type { QuietHours } from './quiet-hours';
 import { DEFAULT_HOTKEY, OPACITIES, SILENCES, SIZES, type StoreData } from './store';
 
@@ -81,6 +82,7 @@ export interface TrayState {
   hotkeyActive: boolean;
   hooks: Record<Agent, HookStatus>;
   stats: { lines: string[]; unlocked: string[]; locked: { title: string; how: string }[] };
+  journal: JournalReport;
   /** Null when the system cannot open this copy at login. */
   openAtLogin: boolean | null;
 }
@@ -92,6 +94,7 @@ export interface TrayActions {
   resetPosition(): void;
   connect(agent: Agent): void;
   toggleOpenAtLogin(): void;
+  clearJournal(): void;
   editSettings(): void;
   checkForUpdates(): void;
   quit(): void;
@@ -211,6 +214,13 @@ export class AppTray {
               (percent) => ({ opacity: percent }),
             ),
             { type: 'separator' },
+            ...choose(
+              Array.from({ length: MAX_DESKS }, (_, i) => MAX_DESKS - i),
+              settings.desks,
+              (desks) => (desks === 1 ? 'One Desk for Everyone' : `Up to ${desks} Desks`),
+              (desks) => ({ desks }),
+            ),
+            { type: 'separator' },
             toggle('Always on Top', settings.alwaysOnTop, { alwaysOnTop: !settings.alwaysOnTop }),
             toggle('Reduce Flashes and Shaking', settings.reduceMotion, {
               reduceMotion: !settings.reduceMotion,
@@ -280,6 +290,22 @@ export class AppTray {
               enabled: false,
             })),
             ...stats.locked.map(({ title, how }) => ({ label: `${title}: ${how}`, enabled: false })),
+          ],
+        },
+        {
+          label: 'Journal',
+          submenu: [
+            ...state.journal.flatMap(({ title, lines }) => [
+              { label: title, enabled: false },
+              ...lines.map((label) => ({ label: `    ${label}`, enabled: false })),
+              { type: 'separator' as const },
+            ]),
+            toggle('Keep a Journal', settings.journal, { journal: !settings.journal }),
+            {
+              label: 'Clear Journal',
+              enabled: state.journal.length > 0,
+              click: () => actions.clearJournal(),
+            },
           ],
         },
         { type: 'separator' },

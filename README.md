@@ -62,8 +62,15 @@ Run `pnpm dist` on the system you are building for.
   agents keep working.
 - **Move, mute or hide:** hover a character to show the toolbar. Drag the dotted handle up or
   down, or onto another display. The position is remembered.
-- **Several sessions at once:** a small cabinet next to the desk has one light per session, in its agent's
-  colour. A light blinks when that session needs you. Hover the bot to see them all by name.
+- **Several sessions at once:** up to three sessions get a bot and a desk of their own. Click a bot to whip
+  that one; the shortcut picks the one that needs you most. When there are more sessions than desks, a small
+  cabinet has one light for each session, which blinks when that session needs you.
+- **Pin or mute a session:** hover a bot to see all sessions by name. The pin keeps a session at a desk until
+  you close it. The crossed-out speaker silences it: no sounds, no reminders and no notifications.
+- **Subagents:** each one is a small bot that runs errands around the desk of its session.
+- **Tasks:** when Claude Code keeps a list of tasks, a flip chart shows how many are done.
+- **Journal:** the menu shows how long agents worked on each project, today and in the last 7 days, and how long
+  they waited for you.
 - **Questions you missed:** you hear a chime again after 1 and 5 minutes. While the overlay is hidden, you
   get a system notification instead.
 - **Go to the session (macOS):** click the speech bubble or a line in the list of sessions, and the app the
@@ -78,11 +85,12 @@ The menu bar (macOS) or system tray (Windows) has the rest:
 | --------------- | ---------------------------------------------------------------------------------- |
 | Weapon          | Whip, feather, keyboard or fish                                                    |
 | Sound           | Volume, beep voices, typing sound (off by default) and quiet hours                 |
-| Look            | Size, opacity, always on top, fewer flashes, full-screen apps, screen recording, position |
+| Look            | Size, opacity, number of desks, always on top, fewer flashes, full-screen apps, screen recording, position |
 | Reminders       | Open questions, and how long a silence may last                                    |
 | Shortcut        | Another key combination, or none                                                   |
 | Connect Agents  | Adds or removes the hooks, see below                                               |
 | Stats           | Whips, coffees and achievements, kept on this computer only                        |
+| Journal         | Time per project, and a switch to turn the journal off                             |
 | Open at Login   | Only in the installed app                                                          |
 
 If your system is set to reduce motion, the overlay does not flash or shake. **Look > Reduce Flashes and
@@ -95,7 +103,7 @@ Empty areas of the overlay let clicks through to whatever is underneath.
 
 ## Connect your coding agents
 
-There is one bot. It changes colour and name plate to match the agent it is acting out:
+A bot has the colour and name plate of the agent it is acting out:
 
 | Agent       | Colour | Goes into                           | Hook file                                                |
 | ----------- | ------ | ----------------------------------- | -------------------------------------------------------- |
@@ -111,14 +119,15 @@ is not valid JSON is left alone.
 **By hand:** merge the hook file into the target. If you already have hooks for the same events, add these
 entries to the existing lists instead of replacing them. On Windows, `~` is `%USERPROFILE%`.
 
-Every session is followed separately, and so are Claude Code's subagents. The bot shows whichever needs
-you first, then whichever is working; two busy sessions take turns. One that finishes meanwhile gets
-confetti in its agent's colour. A question such as `Allow Bash?` stays until the tool you approved has finished, because
+Every session is followed separately. A session keeps its desk while it is busy. If there are not enough
+desks, the ones that need you come first, then the ones that are working; with a single desk, busy sessions
+take turns. One without a desk still gets confetti in its agent's colour when it finishes. A question such as `Allow Bash?` stays until the tool you approved has finished, because
 agents do not report the approval itself.
 
 The hooks pass their hook data, which includes commands and file contents, to the overlay on your
-machine. It reads only the names of the event, the tool and the working folder, the session id and
-status flags, and does not store or log the rest. On macOS the hooks also say which app the session runs
+machine. It reads only the names of the event, the tool and the working folder, the ids of the session and its
+tasks, and status flags. It does not store or log the rest. The journal keeps folder names and times for 30 days,
+in a file on your computer. On macOS the hooks also say which app the session runs
 in, so that a click can bring it to the front. If the overlay is closed, the hooks do nothing.
 
 The Claude Code and Codex files have been run with Claude Code 2.1.355 and Codex CLI 0.180 on macOS. The
@@ -140,6 +149,7 @@ If the menu says `update...`, the hooks are from an earlier version or another p
 | `Notification`               | Waits with `Question for you` for an MCP question, else rests |
 | `Stop`                       | Celebrates, with the time it took                           |
 | `SubagentStop`, `SessionEnd` | Stops following that subagent or session                    |
+| `TaskCreated`, `TaskCompleted` | Counts on the flip chart                                  |
 
 The hooks run in the background (`"async": true`, except `SessionEnd`) with a 1-second limit and ignore
 failures, so they do not slow Claude Code down or block it when the overlay is closed. Grok also runs the hooks in
@@ -207,7 +217,8 @@ writes the file too, then start it again. A value it does not understand counts 
 | `weapon`          | `whip`, `feather`, `keyboard` or `fish`                                               |
 | `volume`          | `low`, `medium` or `high`                                                             |
 | `silenceAfter`    | Minutes without news before the bot takes out its stopwatch, up to 120, or 0 for never |
-| `muted`, `voice`, `typing`, `alwaysOnTop`, `hideFromCapture`, `hideOverFullScreen`, `reduceMotion`, `remindQuestions` | `true` or `false` |
+| `desks`           | How many sessions may have a desk at once, 1 to 3                                     |
+| `muted`, `voice`, `typing`, `alwaysOnTop`, `hideFromCapture`, `hideOverFullScreen`, `reduceMotion`, `remindQuestions`, `journal` | `true` or `false` |
 
 After changing the port, pick **Connect Agents** again so that your hooks use the new one. If the port is
 taken, the overlay still runs and the menu says that hooks are off.
@@ -220,9 +231,10 @@ To use your own characters, see [`assets/README.md`](assets/README.md).
 ## Code map
 
 - `src/main/`: window, tray, hotkey, hook server and settings. `agent-hooks.ts` translates each agent's
-  hooks, `hook-installer.ts` writes them, `reminders.ts` and `stats.ts` do what their names say
+  hooks, `hook-installer.ts` writes them, `reminders.ts`, `journal.ts` and `stats.ts` do what their names say
 - `src/preload/`: the only bridge between the two sides
-- `src/renderer/`: `scene.ts` (state and drawing), `agents.ts` (which session to show), `sprites.ts` and
+- `src/renderer/`: `scene.ts` (brings everything together), `agents.ts` (which session gets a desk), `desk.ts`
+  (a bot and its desk), `whip.ts` (the whip and its curve), `stage.ts` (positions), `bubble.ts`, `sprites.ts` and
   `props.ts` (art), `seasons.ts` (outfits), `temper.ts` (strikes), `particles.ts`, `audio.ts` (sounds),
   `voice.ts` (beep voices), `chatter.ts` (who speaks when), `font.ts`, and `app.ts` (startup, mouse handling)
 - `src/shared/types.ts`: the types and IPC channel names both sides use

@@ -1,0 +1,390 @@
+import { MAX_LABEL_LENGTH, MIN_SCENE_WIDTH, type Agent } from '../shared/types';
+import type { AgentStatus } from './agents';
+import { drawBubble, type Rect } from './bubble';
+import { drawOutlinedText, drawSmallText, smallTextWidth } from './font';
+import type { Particles } from './particles';
+import {
+  drawActivity,
+  drawBlossom,
+  drawHelper,
+  drawLamp,
+  drawMug,
+  drawProblem,
+  drawProgress,
+  drawStopwatch,
+  drawStrikeSign,
+} from './props';
+import type { Outfit } from './seasons';
+import {
+  BOT_COLORS,
+  BOT_LAYOUT,
+  type BotAnimation,
+  type DevAnimation,
+  type SpriteSheet,
+} from './sprites';
+import { BOT_POS, BOT_X, DESK_TOP, GROUND, INK, STRIKE, box, drawShadow, type Ctx } from './stage';
+import { Temper } from './temper';
+import { clockTime, roughTime } from './time';
+
+const PANIC = 0.55;
+const OVERDRIVE = 3;
+const NAP_AFTER = 20;
+const REMARK_FOR = 3;
+
+const WORK_LABELS = ['Thinking...', 'Editing...', 'Running...'] as const;
+const WORK_LABEL_FOR = 2.6;
+/** Turns shorter than this, in seconds, are not worth timing. */
+const TIMED_FROM = 10;
+/** Longest text over a desk with neighbours on both sides. */
+const MAX_SIDE_TEXT = 17;
+/** Subagents beyond this many are only counted. */
+const MAX_HELPERS_DRAWN = 4;
+
+const KEYS = { x: 108, y: 82, columns: 11, rows: 2 };
+
+export interface Sheets {
+  dev: SpriteSheet<DevAnimation>;
+  bots: Record<Agent, SpriteSheet<BotAnimation>>;
+}
+
+/** What all desks have in common. */
+export interface Room {
+  readonly particles: Particles;
+  readonly sheets: Sheets;
+  /** Seconds the scene has been running. */
+  readonly time: number;
+  readonly outfit: Outfit;
+  readonly dark: boolean;
+  readonly calm: boolean;
+  /** Minutes without news before a busy session counts as silent, or 0 for never. */
+  readonly silenceAfter: number;
+  readonly overclocked: boolean;
+  /** Seconds since the dev last reached for the whip. */
+  readonly sinceWhip: number;
+  readonly mugs: boolean;
+  /** Nothing moves for a moment after a hit. */
+  readonly frozen: boolean;
+  /** Seconds since a time on the board's clock. */
+  since(time: number): number;
+  keyPressed(desk: Desk): void;
+  recovered(desk: Desk): void;
+}
+
+export const isSilent = ({ state, heard }: AgentStatus, room: Room): boolean =>
+  state === 'working' && room.silenceAfter > 0 && room.since(heard) >= room.silenceAfter * 60;
+
+/** `Running... 2:14`, `Allow Bash?`, `Done in 4m!`, or null when there is nothing to say. */
+export function describe(status: AgentStatus, room: Room, timed = true): string | null {
+  const { state, label, turnSince, took, helpers } = status;
+  if (state === 'done') {
+    return label ?? (took !== null && took >= TIMED_FROM ? `Done in ${roughTime(took)}!` : null);
+  }
+  if (state === 'idle' && label === null && helpers.length > 0) {
+    return helpers.length === 1 ? '1 helper at work' : `${helpers.length} helpers`;
+  }
+  if (state !== 'working') return label;
+  if (isSilent(status, room)) return `No news for ${roughTime(room.since(status.heard))}`;
+  const work =
+    label ?? WORK_LABELS[Math.floor(room.time / WORK_LABEL_FOR) % WORK_LABELS.length] ?? '';
+  const seconds = turnSince === null ? 0 : room.since(turnSince);
+  const text = work.slice(0, MAX_LABEL_LENGTH);
+  return timed && seconds >= TIMED_FROM ? `${text} ${clockTime(seconds)}` : text;
+}
+
+/** One bot with its desk, and everything that happens around it. */
+export class Desk {
+  readonly temper = new Temper();
+  /** Null while nobody sits here. */
+  status: AgentStatus | null = null;
+  /** The costume drawn last, to notice when another agent sits down. */
+  agent: Agent = 'claude';
+
+  private panic = 0;
+  private overdrive = 0;
+  private botTime = 0;
+  private emit = 0;
+  private lastKeyFrame = -1;
+  private litKeys: { column: number; row: number; left: number }[] = [];
+  /** Something the bot says for a moment, in place of what it is doing. */
+  private remark = { text: '', left: 0 };
+  /** Where the bubble was last drawn, in the coordinates of the bot's side. */
+  private bubble: Rect | null = null;
+
+  /** `offset` is how far this desk stands from the right-most one, in art pixels. */
+  constructor(
+    readonly offset: number,
+    private readonly room: Room,
+  ) {}
+
+  /** Someone sits down, stands up or goes on working. Changes come with a small pop. */
+  seat(status: AgentStatus | null): void {
+    const { particles } = this.room;
+    const before = this.status;
+    this.status = status;
+    if (!status) {
+      if (before) particles.dust(this.offset + BOT_X, GROUND - 2, 14);
+      return;
+    }
+    const arrived = !before && this.offset !== 0;
+    if (arrived) {
+      this.panic = this.overdrive = 0;
+      this.remark.left = 0;
+      particles.dust(this.offset + BOT_X, GROUND - 2, 14);
+    }
+    if (arrived || status.agent !== this.agent) {
+      this.agent = status.agent;
+      const { body, light } = BOT_COLORS[status.agent];
+      particles.confetti(this.offset + BOT_X, 58, 14, [body, light]);
+    }
+  }
+
+  say(text: string): void {
+    this.remark = { text, left: REMARK_FOR };
+  }
+
+  /** A weapon lands here. */
+  hit(): void {
+    const { particles } = this.room;
+    this.panic = PANIC;
+    const wasOnStrike = this.temper.onStrike;
+    if (this.temper.whipped() || wasOnStrike) this.say('No coffee, no code!');
+    this.overdrive = this.temper.onStrike ? 0 : OVERDRIVE;
+    this.botTime = 0;
+    particles.dust(this.offset + STRIKE.x, STRIKE.y + 2, 10);
+    particles.dust(this.offset + STRIKE.x - 6, GROUND - 2, 12);
+    particles.sweat(this.offset + BOT_X, 50, 8);
+  }
+
+  /** Returns whether it ended a strike. */
+  coffee(): boolean {
+    const ended = this.temper.coffee();
+    this.say(ended ? 'Back to work!' : 'Thanks, boss!');
+    this.room.particles.hearts(this.offset + BOT_X, 44, ended ? 9 : 4);
+    return ended;
+  }
+
+  /** From the right edge of the screen to the left side of this desk and its props. */
+  get width(): number {
+    if (!this.status) return 0;
+    return MIN_SCENE_WIDTH - this.offset - (this.status.tasks ? 42 : 74);
+  }
+
+  /** Whether a point on the bot's side belongs to this desk. */
+  covers(x: number): boolean {
+    return this.status !== null && x >= this.offset + 60 && x < this.offset + MIN_SCENE_WIDTH + 8;
+  }
+
+  bubbleCovers(x: number, y: number): boolean {
+    const { bubble } = this;
+    if (!bubble || x < bubble.x || x >= bubble.x + bubble.width) return false;
+    return y >= bubble.y && y < bubble.y + bubble.height;
+  }
+
+  /** Frames per second worth drawing for this desk. */
+  get frameRate(): number {
+    if (!this.status) return 0;
+    if (this.panic > 0 || this.status.state === 'done') return 60;
+    const busy = this.status.state === 'working' || this.status.helpers.length > 0;
+    return busy || this.overdrive > 0 ? 30 : 12;
+  }
+
+  // -- Simulation -----------------------------------------------------------
+
+  update(dt: number): void {
+    this.temper.update(dt);
+    this.remark.left -= dt;
+    if (!this.status) return;
+    const wasPanicking = this.panic > 0;
+    this.panic = Math.max(0, this.panic - dt);
+    if (!wasPanicking) this.overdrive = Math.max(0, this.overdrive - dt);
+    else if (this.panic === 0) this.room.recovered(this);
+
+    const typing = this.animation(this.status) === 'type';
+    const speed = typing && this.overdrive > 0 ? 2 : 1;
+    this.botTime += dt * speed;
+    this.litKeys = this.litKeys.filter((key) => (key.left -= dt) > 0);
+    if (typing) this.pressKeys();
+    this.emitAmbient(this.animation(this.status), dt * speed);
+  }
+
+  /** Lights a key under whichever hand just landed. */
+  private pressKeys(): void {
+    const frame = Math.floor(this.botTime * BOT_LAYOUT.animations.type.fps);
+    if (frame === this.lastKeyFrame) return;
+    this.lastKeyFrame = frame;
+    this.room.keyPressed(this);
+    const half = Math.floor(KEYS.columns / 2);
+    const column = Math.floor(Math.random() * half) + (frame % 2 === 0 ? half + 1 : 0);
+    this.litKeys.push({ column, row: Math.floor(Math.random() * KEYS.rows), left: 0.09 });
+    if (Math.random() < 0.35) {
+      this.room.particles.sparks(this.offset + KEYS.x + column * 3, KEYS.y, 1);
+    }
+  }
+
+  /** Slow, state-dependent emitters. `emit` counts down to the next puff. */
+  private emitAmbient(animation: BotAnimation, dt: number): void {
+    this.emit -= dt;
+    if (this.emit > 0) return;
+    this.emit = 0.3;
+    const { particles, overclocked, mugs, time } = this.room;
+    const x = this.offset + BOT_X;
+    if (mugs) particles.steam(this.offset + 100, 70);
+    switch (animation) {
+      case 'type':
+        if (overclocked || this.overdrive > 0 || Math.random() < 0.4) {
+          particles.steam(x + (Math.random() < 0.5 ? -15 : 15), 52);
+        }
+        if (this.overdrive > 0) particles.sweat(x, 54, 1);
+        break;
+      case 'nap':
+        this.emit = 1.1;
+        particles.snore(x + 12, 40, Math.floor(time) % 2 === 0);
+        break;
+      case 'cheer':
+        particles.confetti(x, 44, 5);
+        break;
+      case 'dizzy':
+        this.emit = 0.16;
+        particles.soot(x, 40);
+        break;
+      case 'idle':
+      case 'panic':
+        break;
+    }
+  }
+
+  private animation({ state, label, activity, since, helpers }: AgentStatus): BotAnimation {
+    if (this.panic > 0) return 'panic';
+    if (this.overdrive > 0) return 'type';
+    if (this.temper.onStrike) return 'idle';
+    switch (state) {
+      case 'working':
+        return activity === 'read' ? 'idle' : 'type';
+      case 'done':
+        return 'cheer';
+      case 'error':
+        return 'dizzy';
+      case 'idle': {
+        // A label such as `Allow Bash?` means the bot is waiting on you, not sleeping.
+        const resting = label === null && helpers.length === 0;
+        const { room } = this;
+        return resting && Math.min(room.since(since), room.sinceWhip) > NAP_AFTER ? 'nap' : 'idle';
+      }
+    }
+  }
+
+  private text(status: AgentStatus, timed: boolean): string | null {
+    if (this.panic > 0) return null;
+    const { state, label } = status;
+    // Nothing may cover a question that is waiting for you.
+    if (this.remark.left > 0 && !(state === 'idle' && label)) return this.remark.text;
+    return describe(status, this.room, timed) ?? (this.overdrive > 0 ? 'On it!!' : null);
+  }
+
+  // -- Drawing --------------------------------------------------------------
+
+  /** Everything but the bubble. The caller has moved the origin to the bot's side. */
+  draw(ctx: Ctx): void {
+    const { status, room } = this;
+    if (!status) return;
+    ctx.translate(this.offset, 0);
+    drawShadow(ctx, 94, 60);
+    if (status.tasks && (status.state !== 'idle' || status.label !== null)) {
+      drawProgress(ctx, status.tasks, BOT_COLORS[status.agent].body);
+    }
+    if (room.dark) drawLamp(ctx);
+    else if (room.outfit === 'tet') drawBlossom(ctx);
+    this.drawTable(ctx);
+    this.drawBot(ctx, status);
+    this.drawSituation(ctx, status);
+    if (this.temper.onStrike) drawStrikeSign(ctx, room.time);
+    this.drawHelpers(ctx, status);
+    ctx.translate(-this.offset, 0);
+  }
+
+  drawMug(ctx: Ctx): void {
+    if (!this.status || !this.room.mugs) return;
+    ctx.translate(this.offset, 0);
+    drawMug(ctx);
+    ctx.translate(-this.offset, 0);
+  }
+
+  /** `crowded` leaves out the clock, because another desk needs the space. */
+  drawBubble(ctx: Ctx, crowded: boolean): void {
+    this.bubble = null;
+    const { status } = this;
+    const text = status && this.text(status, !crowded);
+    if (!status || !text) return;
+    this.bubble = drawBubble(
+      ctx,
+      { ...status, text: crowded ? text.slice(0, MAX_SIDE_TEXT) : text },
+      this.offset + BOT_X - 2,
+      MIN_SCENE_WIDTH - 3,
+      this.room.time,
+    );
+  }
+
+  private drawTable(ctx: Ctx): void {
+    box(ctx, 93, DESK_TOP - 1, 62, 13, INK);
+    box(ctx, 95, 90, 7, 7, INK);
+    box(ctx, 146, 90, 7, 7, INK);
+    box(ctx, 96, 90, 5, 6, '#6b4630');
+    box(ctx, 147, 90, 5, 6, '#6b4630');
+    box(ctx, 94, DESK_TOP, 60, 9, '#c98d5e');
+    box(ctx, 94, DESK_TOP, 60, 1, '#e3ad7c');
+    box(ctx, 94, 88, 60, 3, '#8f5d3c');
+
+    // Name plate hanging between the desk legs.
+    const name = this.agent.toUpperCase();
+    const plate = smallTextWidth(name) + 6;
+    const left = BOT_X - Math.floor(plate / 2);
+    box(ctx, left - 1, 88, plate + 2, 10, INK);
+    box(ctx, left, 89, plate, 8, BOT_COLORS[this.agent].body);
+    box(ctx, left, 96, plate, 1, BOT_COLORS[this.agent].dark);
+    drawSmallText(ctx, name, left + 3, 90, '#ffffff');
+
+    const width = KEYS.columns * 3 + 1;
+    box(ctx, KEYS.x - 2, KEYS.y - 2, width + 2, KEYS.rows * 3 + 3, INK);
+    box(ctx, KEYS.x - 1, KEYS.y - 1, width, KEYS.rows * 3 + 1, '#5a6078');
+    for (let row = 0; row < KEYS.rows; row++) {
+      for (let column = 0; column < KEYS.columns; column++) {
+        const lit = this.litKeys.some((key) => key.column === column && key.row === row);
+        box(ctx, KEYS.x + column * 3, KEYS.y + row * 3, 2, 2, lit ? '#ffe08a' : '#d8dcea');
+      }
+    }
+  }
+
+  private drawBot(ctx: Ctx, status: AgentStatus): void {
+    const { room } = this;
+    const animation = this.animation(status);
+    let y = BOT_POS.y;
+    if (animation === 'panic') {
+      const progress = 1 - this.panic / PANIC;
+      y -= Math.round(Math.sin(Math.min(1, progress * 1.25) * Math.PI) * 13);
+    } else if (animation === 'cheer') {
+      y -= Math.round(Math.abs(Math.sin(room.since(status.since) * 6)) * 5);
+    }
+    // White for as long as the hit freezes everything.
+    const flash = room.frozen && this.panic === PANIC && !room.calm ? '#ffffff' : undefined;
+    room.sheets.bots[this.agent].draw(ctx, animation, this.botTime, BOT_POS.x, y, flash);
+  }
+
+  /** What the bot is busy with, or what is wrong, next to its head. */
+  private drawSituation(ctx: Ctx, status: AgentStatus): void {
+    const { time } = this.room;
+    if (this.temper.onStrike) return;
+    if (status.problem) return drawProblem(ctx, status.problem, time);
+    // The bot holds a prop only while it is calmly doing that work.
+    if (this.panic > 0 || this.overdrive > 0 || status.state !== 'working') return;
+    if (isSilent(status, this.room)) drawStopwatch(ctx, time);
+    else if (status.activity) drawActivity(ctx, status.activity, time);
+  }
+
+  private drawHelpers(ctx: Ctx, { helpers, agent }: AgentStatus): void {
+    helpers.slice(0, MAX_HELPERS_DRAWN).forEach(({ state }, i) => {
+      drawHelper(ctx, BOT_COLORS[agent], state, i, this.room.time);
+    });
+    const more = helpers.length - MAX_HELPERS_DRAWN;
+    if (more > 0) drawOutlinedText(ctx, `+${more}`, 80, 68, '#ffffff', INK);
+  }
+}

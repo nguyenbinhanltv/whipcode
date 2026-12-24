@@ -4,9 +4,10 @@ import { AgentBoard } from '../src/renderer/agents';
 import type { Agent } from '../src/shared/types';
 
 /** A board with a hand-driven clock. */
-function setup() {
+function setup(desks = 1) {
   let now = 1000;
   const board = new AgentBoard(() => now);
+  board.resize(desks);
   const wait = (seconds: number): void => {
     now += seconds;
     board.update();
@@ -16,6 +17,8 @@ function setup() {
 
 const only = (agent: Agent): { agent: Agent; session: string } => ({ agent, session: '' });
 const claude = (session: string): { agent: Agent; session: string } => ({ agent: 'claude', session });
+const seats = (board: AgentBoard): string =>
+  board.seated.map((status) => (status ? status.session || '-' : '.')).join(' ');
 const view = (board: AgentBoard): string => `${board.current.agent}:${board.current.state}`;
 
 test('a finished agent does not hide one that is still working', () => {
@@ -163,4 +166,99 @@ test('news from a subagent counts for the session that waits for it', () => {
   const parent = board.active.find((status) => status.session === 'a');
   assert.equal(board.since(parent?.heard ?? 0), 1);
   assert.equal(board.since(parent?.since ?? 0), 101);
+});
+
+test('every session gets a desk and keeps it', () => {
+  const { board, wait } = setup(3);
+  assert.equal(seats(board), '- . .');
+  for (const session of ['a', 'b', 'c']) board.report(claude(session), 'working', null);
+  assert.equal(seats(board), 'a b c');
+  for (let i = 0; i < 10; i++) {
+    board.report(claude('bca'[i % 3] ?? ''), 'working', null);
+    wait(3);
+    assert.equal(seats(board), 'a b c');
+  }
+  // One too many has to stand, unless it needs you.
+  board.report(claude('d'), 'working', null);
+  wait(30);
+  assert.deepEqual([seats(board), board.standing], ['a b c', 1]);
+  assert.equal(board.report(claude('d'), 'idle', 'Allow Bash?'), true);
+  assert.equal(seats(board), 'd b c');
+  assert.equal(board.current.session, 'd');
+});
+
+test('the last desk moves up when the first one falls asleep', () => {
+  const { board, wait } = setup(3);
+  for (const session of ['a', 'b', 'c']) board.report(claude(session), 'working', null);
+  board.report(claude('a'), 'done', null);
+  wait(4);
+  assert.equal(seats(board), 'a b c');
+  wait(2);
+  assert.equal(seats(board), 'c b .');
+  board.report(claude('b'), 'idle', null);
+  assert.equal(seats(board), 'c . .');
+  board.report(claude('c'), 'idle', null);
+  // Someone always sits at the first desk.
+  assert.equal(seats(board), 'c . .');
+});
+
+test('fewer desks leave the others standing', () => {
+  const { board } = setup(3);
+  for (const session of ['a', 'b', 'c']) board.report(claude(session), 'working', null);
+  board.resize(1);
+  assert.deepEqual([seats(board), board.standing], ['a', 2]);
+  board.resize(2);
+  assert.deepEqual([seats(board), board.standing], ['a c', 1]);
+});
+
+test('a pinned session keeps its desk, even at rest, until it is closed', () => {
+  const { board, wait } = setup();
+  board.report(claude('a'), 'working', null);
+  board.mark('claude', 'a', 'pinned');
+  board.report({ ...claude('a'), mark: 'pinned' }, 'idle', null);
+  board.report(claude('b'), 'idle', 'Allow Bash?');
+  wait(5000);
+  assert.equal(seats(board), 'a');
+  assert.deepEqual(board.active.map((status) => status.session), ['a']);
+  board.report(claude('b'), 'working', null);
+  board.report({ ...claude('a'), mark: 'pinned', gone: true }, 'idle', null);
+  assert.equal(seats(board), 'b');
+});
+
+test('a muted session gives way to everyone', () => {
+  const { board } = setup();
+  board.report({ ...claude('a'), mark: 'muted' }, 'idle', 'Allow Bash?');
+  assert.equal(seats(board), 'a');
+  board.report(claude('b'), 'working', null);
+  assert.equal(seats(board), 'b');
+});
+
+test('subagents help at the desk of their session', () => {
+  const { board, wait } = setup(3);
+  board.report({ ...claude('a'), project: 'shop' }, 'working', null);
+  board.report(claude('a/x'), 'working', null);
+  board.report(claude('a/y'), 'working', null);
+  assert.equal(seats(board), 'a . .');
+  assert.equal(board.current.helpers.length, 2);
+  // They can go on after the turn has ended.
+  board.report(claude('a'), 'done', null);
+  wait(6);
+  assert.deepEqual([board.current.state, board.current.helpers.length], ['idle', 2]);
+  assert.equal(board.active.length, 1);
+  // What one of them asks, the session asks.
+  board.report(claude('a/x'), 'idle', 'Allow Bash?');
+  assert.equal(board.current.label, 'Allow Bash?');
+  board.report(claude('a/x'), 'idle', null);
+  board.report(claude('a/y'), 'idle', null);
+  assert.deepEqual([board.current.label, board.current.helpers.length], [null, 0]);
+  assert.equal(board.active.length, 0);
+});
+
+test('closing a session does not cut its celebration short', () => {
+  const { board, wait } = setup();
+  board.report(claude('a'), 'done', null);
+  board.report({ ...claude('a'), gone: true }, 'idle', null);
+  assert.equal(view(board), 'claude:done');
+  wait(6);
+  assert.equal(view(board), 'claude:idle');
 });
