@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.10.0.schema.json
+PackageIdentifier: nguyenbinhanltv.ClaudeWhipper
+PackageVersion: 0.6.0
+PackageLocale: en-US
+Publisher: nguyenbinhanltv
+PublisherUrl: https://github.com/nguyenbinhanltv
+PublisherSupportUrl: https://github.com/nguyenbinhanltv/whipcode/issues
+PackageName: Claude Whipper
+PackageUrl: https://github.com/nguyenbinhanltv/whipcode
+License: MIT
+LicenseUrl: https://github.com/nguyenbinhanltv/whipcode/blob/main/LICENSE
+ShortDescription: Pixel-art desktop overlay that shows what your coding agents are doing
+Tags:
+- claude-code
+- codex
+- overlay
+- pixel-art
+ReleaseNotesUrl: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.6.0
+ManifestType: defaultLocale
+ManifestVersion: 1.10.0
