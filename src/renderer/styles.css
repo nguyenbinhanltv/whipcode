@@ -45,6 +45,12 @@ body {
   visibility: hidden;
 }
 
+/* Shown over whichever character the mouse is on. */
+#toolbar.at-dev {
+  right: auto;
+  left: 12px;
+}
+
 #toolbar.visible {
   visibility: visible;
 }

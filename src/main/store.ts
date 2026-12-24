@@ -1,19 +1,22 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { VOLUMES, type SoundSettings } from '../shared/types';
 
 export const DEFAULT_PORT = 4789;
 
-export interface StoreData {
+export interface StoreData extends SoundSettings {
   port: number;
-  muted: boolean;
   alwaysOnTop: boolean;
-  /** Top-left corner of the overlay, or null while it is anchored to the default corner. */
+  /** Top-left corner of the overlay, or null while it sits at the bottom of the main display. */
   position: { x: number; y: number } | null;
 }
 
 const DEFAULTS: StoreData = {
   port: DEFAULT_PORT,
   muted: false,
+  volume: 'medium',
+  voice: true,
+  typing: false,
   alwaysOnTop: true,
   position: null,
 };
@@ -27,11 +30,17 @@ function parse(raw: unknown): StoreData {
   if (typeof raw !== 'object' || raw === null) return { ...DEFAULTS };
   const data = raw as Record<string, unknown>;
   const position = data['position'] as { x?: unknown; y?: unknown } | null | undefined;
+  const flag = (key: 'muted' | 'voice' | 'typing' | 'alwaysOnTop'): boolean => {
+    const value = data[key];
+    return typeof value === 'boolean' ? value : DEFAULTS[key];
+  };
   return {
     port: isValidPort(data['port']) ? data['port'] : DEFAULTS.port,
-    muted: typeof data['muted'] === 'boolean' ? data['muted'] : DEFAULTS.muted,
-    alwaysOnTop:
-      typeof data['alwaysOnTop'] === 'boolean' ? data['alwaysOnTop'] : DEFAULTS.alwaysOnTop,
+    muted: flag('muted'),
+    volume: VOLUMES.find((volume) => volume === data['volume']) ?? DEFAULTS.volume,
+    voice: flag('voice'),
+    typing: flag('typing'),
+    alwaysOnTop: flag('alwaysOnTop'),
     position:
       position && Number.isFinite(position.x) && Number.isFinite(position.y)
         ? { x: Math.round(position.x as number), y: Math.round(position.y as number) }
@@ -62,7 +71,11 @@ export class Store {
   }
 
   set<K extends keyof StoreData>(key: K, value: StoreData[K]): void {
-    this.data = { ...this.data, [key]: value };
+    this.update({ [key]: value });
+  }
+
+  update(change: Partial<StoreData>): void {
+    this.data = { ...this.data, ...change };
     this.write();
   }
 

@@ -1,12 +1,13 @@
 import {
   MAX_LABEL_LENGTH,
+  MIN_SCENE_WIDTH,
   SCENE_HEIGHT,
-  SCENE_WIDTH,
   type Agent,
   type OverlayEvent,
 } from '../shared/types';
 import { AgentBoard, type BaseState } from './agents';
 import type { Sfx } from './audio';
+import { Chatter } from './chatter';
 import { drawOutlinedText, drawSmallText, drawText, smallTextWidth, textWidth } from './font';
 import { Particles } from './particles';
 import {
@@ -28,7 +29,9 @@ type Lash = readonly Point[];
 const INK = '#1d1a26';
 const GROUND = 96;
 
-const DEV_POS: Point = { x: 0, y: GROUND - 57 };
+// The dev is placed from the left edge of the screen. Everything on the bot's side is placed as
+// if the scene had its minimum width, then shifted to the right edge by `Scene.gap`.
+const DEV_POS: Point = { x: 4, y: GROUND - 57 };
 const BOT_X = 124;
 const DESK_TOP = 79;
 const BOT_POS: Point = { x: BOT_X - 28, y: DESK_TOP - 40 };
@@ -40,6 +43,11 @@ const WINDUP_COMBO = 0.05;
 const SWING = 0.06;
 const CRACK_HOLD = 0.12;
 const RECOVER = 0.32;
+/** Extra seconds a wide screen gives the lash to fly out and to come back. */
+const SWING_FAR = 0.13;
+const RECOVER_FAR = 0.25;
+/** The gap, in art pixels, from which on a screen counts as wide. */
+const FAR = 480;
 const HITSTOP = 0.075;
 const FLASH_ARC = 0.11;
 const SHAKE = 0.24;
@@ -61,12 +69,16 @@ export class Scene {
   private readonly particles = new Particles();
 
   private readonly board = new AgentBoard();
+  private readonly chatter: Chatter;
   /** The agent drawn last frame, to notice when another one takes over. */
   private agent: Agent = 'claude';
 
   /** Scene time of the current whip, or null when the dev is resting. */
   private whipTime: number | null = null;
   private windup = WINDUP;
+  private swing = SWING;
+  /** Art pixels between the two characters beyond the minimum width. */
+  private gap = 0;
   private cracked = false;
   private queuedWhip = false;
   private hitstop = 0;
@@ -77,6 +89,8 @@ export class Scene {
 
   private combo = 0;
   private sinceWhip = Number.POSITIVE_INFINITY;
+  /** Whether this combo has already had its `OVERCLOCKED!` fanfare. */
+  private fanfared = false;
 
   private time = 0;
   private botTime = 0;
@@ -88,7 +102,22 @@ export class Scene {
     private readonly dev: SpriteSheet<DevAnimation>,
     private readonly bots: Record<Agent, SpriteSheet<BotAnimation>>,
     private readonly sfx: Sfx,
-  ) {}
+  ) {
+    this.chatter = new Chatter((speaker, line) => sfx.speak(speaker, line));
+  }
+
+  resize(width: number): void {
+    this.gap = Math.max(0, width - MIN_SCENE_WIDTH);
+  }
+
+  /** 0 when the characters are side by side, 1 when they are a screen apart. */
+  private get distance(): number {
+    return Math.min(1, this.gap / FAR);
+  }
+
+  private get recover(): number {
+    return RECOVER + RECOVER_FAR * this.distance;
+  }
 
   /** Frames per second worth drawing right now; a resting scene needs very few. */
   get frameRate(): number {
@@ -104,8 +133,14 @@ export class Scene {
     else this.enter(event, event.state);
   }
 
+  /** Picks up where a reloaded page left off, without chiming about it again. */
+  restore(event: OverlayEvent): void {
+    if (event.state !== 'whip') this.board.report(event, event.state, event.label ?? null);
+  }
+
   whip(): void {
     this.combo += 1;
+    this.chatter.whip();
     this.sinceWhip = 0;
     // A whip already in the air finishes first, so fast clicking always lands cracks.
     if (this.whipTime !== null && !this.cracked) this.queuedWhip = true;
@@ -116,15 +151,20 @@ export class Scene {
     this.queuedWhip = false;
     this.whipTime = 0;
     this.cracked = false;
-    this.windup = this.combo > 1 ? WINDUP_COMBO : WINDUP;
-    this.sfx.swoosh(this.windup + SWING);
+    const hurried = this.combo > 1;
+    this.windup = hurried ? WINDUP_COMBO : WINDUP;
+    this.swing = SWING + SWING_FAR * this.distance * (hurried ? 0.5 : 1);
+    this.sfx.swoosh(this.windup + this.swing);
   }
 
   private enter(event: OverlayEvent, state: BaseState): void {
     const shown = this.board.report(event, state, event.label ?? null);
     this.particles.clearSnores();
     this.followBoard();
-    if (state === 'done') {
+    this.chatter.hear(event);
+    if (state === 'idle' && event.label) {
+      this.sfx.ask();
+    } else if (state === 'done') {
       this.sfx.done();
       // Someone else is still busy: celebrate in the finisher's colours without a costume change.
       const { body, light } = BOT_COLORS[event.agent];
@@ -155,6 +195,7 @@ export class Scene {
     this.time += dt;
     this.board.update(dt);
     this.followBoard();
+    this.chatter.update();
     this.updateWhip(dt);
     this.updateBot(dt);
     this.particles.update(dt);
@@ -162,19 +203,22 @@ export class Scene {
 
   private updateWhip(dt: number): void {
     this.sinceWhip += dt;
-    if (this.sinceWhip > COMBO_RESET) this.combo = 0;
+    if (this.sinceWhip > COMBO_RESET) {
+      this.combo = 0;
+      this.fanfared = false;
+    }
     this.shake = Math.max(0, this.shake - dt);
     this.arc = Math.max(0, this.arc - dt);
     if (this.whipTime === null) return;
 
     this.whipTime += dt;
-    const impact = this.windup + SWING;
+    const impact = this.windup + this.swing;
     if (!this.cracked && this.whipTime >= impact) {
       this.whipTime = impact;
       this.strike();
     } else if (this.cracked && this.queuedWhip && this.whipTime > impact + CRACK_HOLD * 0.5) {
       this.startWhip();
-    } else if (this.whipTime > impact + CRACK_HOLD + RECOVER) {
+    } else if (this.whipTime > impact + CRACK_HOLD + this.recover) {
       this.whipTime = null;
     }
   }
@@ -189,6 +233,13 @@ export class Scene {
     this.botTime = 0;
     this.particles.clearSnores();
     this.sfx.crack(Math.min(1, this.combo / OVERCLOCK_AT));
+    this.sfx.yelp(this.agent);
+    if (this.overclocked && !this.fanfared) {
+      this.fanfared = true;
+      this.sfx.overclock();
+    } else if (this.combo > 1) {
+      this.sfx.combo(this.combo);
+    }
     this.particles.dust(STRIKE.x, STRIKE.y + 2, 10);
     this.particles.dust(STRIKE.x - 6, GROUND - 2, 12);
     this.particles.sweat(BOT_X, 50, 8);
@@ -198,6 +249,7 @@ export class Scene {
     const wasPanicking = this.panic > 0;
     this.panic = Math.max(0, this.panic - dt);
     if (!wasPanicking) this.overdrive = Math.max(0, this.overdrive - dt);
+    else if (this.panic === 0) this.chatter.recovered(this.agent);
 
     const typing = this.botAnimation === 'type';
     const speed = typing && this.overdrive > 0 ? 2 : 1;
@@ -212,6 +264,7 @@ export class Scene {
     const frame = Math.floor(this.botTime * BOT_LAYOUT.animations.type.fps);
     if (frame === this.lastKeyFrame) return;
     this.lastKeyFrame = frame;
+    this.sfx.key();
     const half = Math.floor(KEYS.columns / 2);
     const column = Math.floor(Math.random() * half) + (frame % 2 === 0 ? half + 1 : 0);
     this.litKeys.push({ column, row: Math.floor(Math.random() * KEYS.rows), left: 0.09 });
@@ -284,7 +337,7 @@ export class Scene {
 
   draw(ctx: CanvasRenderingContext2D): void {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, SCENE_WIDTH, SCENE_HEIGHT);
+    ctx.clearRect(0, 0, MIN_SCENE_WIDTH + this.gap, SCENE_HEIGHT);
     if (this.shake > 0 && this.hitstop <= 0) {
       const power = Math.ceil((this.shake / SHAKE) * (this.overclocked ? 4 : 3));
       const jolt = (): number => Math.round((Math.random() * 2 - 1) * power);
@@ -293,13 +346,17 @@ export class Scene {
 
     const lash = this.lashCurve();
     // The lash stays behind the dev's head until it has swung past it.
-    const lashBehind = this.whipTime !== null && this.whipTime < this.windup + SWING / 2;
-    this.drawShadows(ctx);
+    const lashBehind = this.whipTime !== null && this.whipTime < this.windup + this.swing / 2;
+    drawShadow(ctx, DEV_POS.x + 11, 32);
     if (lashBehind) drawLash(ctx, lash);
     this.dev.draw(ctx, this.devAnimation, this.time, DEV_POS.x, DEV_POS.y);
+    ctx.translate(this.gap, 0);
+    drawShadow(ctx, 94, 60);
     this.drawDesk(ctx);
     this.drawBot(ctx);
+    ctx.translate(-this.gap, 0);
     if (!lashBehind) drawLash(ctx, lash);
+    ctx.translate(this.gap, 0);
     if (this.arc > 0) drawFlashArc(ctx, this.arc / FLASH_ARC);
     this.particles.draw(ctx);
     this.drawBubble(ctx);
@@ -311,7 +368,7 @@ export class Scene {
   private get devAnimation(): DevAnimation {
     if (this.whipTime === null) return 'idle';
     if (this.whipTime < this.windup) return 'windup';
-    return this.whipTime <= this.windup + SWING + CRACK_HOLD ? 'crack' : 'recover';
+    return this.whipTime <= this.windup + this.swing + CRACK_HOLD ? 'crack' : 'recover';
   }
 
   private lashCurve(): Lash {
@@ -324,40 +381,97 @@ export class Scene {
   private lashShape(): Lash {
     const sway = Math.sin(this.time * 1.8);
     // Trails along the floor and ends in a loose coil.
-    const rest = pose([47, 93], [59, 95], [72, 94], [83, 91], [81, 84 + sway * 0.5], [73 + sway, 87]);
+    const rest = pose(
+      [51, 93],
+      [62, 95],
+      [73, 95],
+      [84, 93],
+      [89, 88],
+      [84, 83],
+      [75, 84 + sway * 0.5],
+      [72, 89],
+      [78, 91],
+      [82 + sway * 0.5, 88],
+    );
     if (this.whipTime === null) return rest;
 
-    const back = pose([39, 29], [25, 21], [9, 24], [2, 38], [5, 54], [1, 68]);
-    const over = pose([60, 52], [59, 32], [72, 18], [92, 17], [108, 28], [112, 44]);
-    const ripple = Math.sin(this.whipTime * 70) * 3;
-    // Longer than the gap, so it wraps past the bot instead of just touching it.
-    const out = pose(
-      [73, 68 + ripple],
-      [87, 69 - ripple],
-      [STRIKE.x, 71],
-      [118, 74],
-      [137, 73 + ripple / 2],
-      [151, 63 - ripple],
-    );
-    const fall = pose([64, 91], [77, 94], [89, 90], [102, 94], [115, 91], [127, 94]);
-
     let t = this.whipTime;
-    if (t < this.windup) return mix(rest, back, easeOut(t / this.windup));
+    if (t < this.windup) {
+      // Thrown up and back over the dev's head, mostly off the edge of the screen.
+      const back = pose(
+        [43, 29],
+        [29, 20],
+        [13, 21],
+        [1, 30],
+        [-12, 40],
+        [-26, 50],
+        [-40, 60],
+        [-54, 68],
+        [-68, 74],
+        [-82, 78],
+      );
+      return mix(rest, back, easeOut(t / this.windup));
+    }
     t -= this.windup;
-    if (t < SWING / 2) return mix(back, over, t / (SWING / 2));
-    if (t < SWING) return mix(over, out, t / (SWING / 2) - 1);
-    t -= SWING;
-    if (t < CRACK_HOLD) return out;
-    t = (t - CRACK_HOLD) / RECOVER;
-    return t < 0.5 ? mix(out, fall, easeOut(t * 2)) : mix(fall, rest, t * 2 - 1);
+    if (t < this.swing) return this.lashInFlight(t / this.swing);
+    t -= this.swing;
+    if (t < CRACK_HOLD) return this.lashOut();
+
+    t = (t - CRACK_HOLD) / this.recover;
+    const reach = STRIKE.x + this.gap - 52;
+    const fall = Array.from({ length: LASH_POINTS }, (_, i) => ({
+      x: 52 + (reach * (i + 1)) / LASH_POINTS,
+      y: i % 2 === 0 ? 91 : 94,
+    }));
+    return t < 0.4 ? mix(this.lashOut(), fall, easeOut(t / 0.4)) : mix(fall, rest, (t - 0.4) / 0.6);
   }
 
-  private drawShadows(ctx: CanvasRenderingContext2D): void {
-    ctx.fillStyle = 'rgba(20, 16, 30, 0.28)';
-    ctx.fillRect(11, GROUND, 32, 2);
-    ctx.fillRect(15, GROUND + 2, 24, 1);
-    ctx.fillRect(94, GROUND, 60, 2);
-    ctx.fillRect(100, GROUND + 2, 48, 1);
+  /** Straight across the screen, with waves in it, and wrapped past the bot. */
+  private lashOut(): Lash {
+    const ripple = Math.sin((this.whipTime ?? 0) * 70) * 3;
+    const strike = STRIKE.x + this.gap;
+    const taut = Array.from({ length: TAUT_POINTS }, (_, i) => {
+      const along = (i + 1) / TAUT_POINTS;
+      return {
+        x: HAND_OUT.x + (strike - HAND_OUT.x) * along,
+        y: HAND_OUT.y - along + (i % 2 === 0 ? ripple : -ripple) * (1 - along * 0.6),
+      };
+    });
+    return [
+      ...taut,
+      { x: strike + 17, y: 74 },
+      { x: strike + 30, y: 75 },
+      { x: strike + 40, y: 72 },
+      { x: strike + 50, y: 63 - ripple },
+    ];
+  }
+
+  /**
+   * A loop runs from the hand to the bot, as on a real whip: the lash below it already lies
+   * straight, and the rest trails behind above it, its tip moving twice as fast as the loop.
+   */
+  private lashInFlight(progress: number): Lash {
+    const span = STRIKE.x + this.gap - HAND_OUT.x;
+    const front = HAND_OUT.x + span * progress;
+    const trailing = (span + 50) * (1 - progress);
+    const height = 24 + 14 * progress;
+    const wave = Math.sin(progress * 9) * 5;
+    const below = Array.from({ length: TAUT_POINTS }, (_, i) => {
+      const along = (i + 1) / TAUT_POINTS;
+      return {
+        x: HAND_OUT.x + (front - HAND_OUT.x) * along,
+        y: HAND_OUT.y + (i % 2 === 0 ? wave : -wave) * along * (1 - along),
+      };
+    });
+    const flying = [
+      ...below,
+      { x: front + 13, y: (HAND_OUT.y + height) / 2 + 4 },
+      { x: front + 2, y: height },
+      { x: front - trailing * 0.5, y: height - 6 + wave * 0.6 },
+      { x: front - trailing, y: height + 6 - wave },
+    ];
+    // In the last moment the tip whips over the loop and down onto the bot.
+    return mix(flying, this.lashOut(), progress ** 5);
   }
 
   private drawDesk(ctx: CanvasRenderingContext2D): void {
@@ -411,7 +525,7 @@ export class Scene {
     const text = this.bubbleText?.slice(0, MAX_LABEL_LENGTH);
     if (!text) return;
     const width = textWidth(text) + 8;
-    const x = Math.min(SCENE_WIDTH - 3 - width, Math.round(BOT_X - width / 2));
+    const x = Math.min(MIN_SCENE_WIDTH - 3 - width, Math.round(BOT_X - width / 2));
     const y = 23 + (Math.floor(this.time * 2) % 2);
     const tail = BOT_X - 2;
     ctx.fillStyle = INK;
@@ -457,6 +571,16 @@ export class Scene {
 
 // -- Whip geometry ------------------------------------------------------------
 
+/** Every pose has this many points after the hand, so any two can be blended. */
+const LASH_POINTS = 10;
+/** Of those, how many lie between the hand and the bot when the lash is out. */
+const TAUT_POINTS = 6;
+/** Where the hand is while the dev's arm is stretched out. */
+const HAND_OUT: Point = {
+  x: DEV_POS.x + WHIP_ANCHORS.crack.x,
+  y: DEV_POS.y + WHIP_ANCHORS.crack.y,
+};
+
 const pose = (...points: readonly (readonly [number, number])[]): Lash =>
   points.map(([x, y]) => ({ x, y }));
 
@@ -472,12 +596,12 @@ function mix(from: Lash, to: Lash, t: number): Lash {
 /** The pixels of a smooth (Catmull-Rom) curve through `lash`, in order and without repeats. */
 function tracePixels(lash: Lash): Point[] {
   const pixels: Point[] = [];
-  const steps = 32;
   for (let i = 0; i + 1 < lash.length; i++) {
     const b = lash[i] as Point;
     const c = lash[i + 1] as Point;
     const a = lash[i - 1] ?? b;
     const d = lash[i + 2] ?? c;
+    const steps = Math.max(16, Math.ceil(Math.hypot(c.x - b.x, c.y - b.y) * 1.5));
     const at = (axis: 'x' | 'y', t: number): number =>
       Math.round(
         b[axis] +
@@ -496,9 +620,17 @@ function tracePixels(lash: Lash): Point[] {
   return pixels;
 }
 
+function drawShadow(ctx: CanvasRenderingContext2D, x: number, width: number): void {
+  const inset = Math.round(width / 9);
+  ctx.fillStyle = 'rgba(20, 16, 30, 0.28)';
+  ctx.fillRect(x, GROUND, width, 2);
+  ctx.fillRect(x + inset, GROUND + 2, width - inset * 2, 1);
+}
+
 function drawLash(ctx: CanvasRenderingContext2D, lash: Lash): void {
   const pixels = tracePixels(lash);
-  const thick = pixels.length * 0.4;
+  // Only the last stretch thins out, or a lash across the whole screen would be hard to see.
+  const thick = pixels.length - Math.min(pixels.length * 0.6, 120);
   ctx.fillStyle = INK;
   pixels.forEach(({ x, y }, i) => {
     const size = i < thick ? 2 : 1;

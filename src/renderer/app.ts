@@ -1,10 +1,11 @@
 import {
   AGENTS,
+  MIN_SCENE_WIDTH,
   SCENE_HEIGHT,
   SCENE_SCALE,
-  SCENE_WIDTH,
   type Agent,
   type OverlayEvent,
+  type SoundSettings,
   type WhipperApi,
 } from '../shared/types';
 import { Sfx } from './audio';
@@ -29,6 +30,9 @@ const TOOLBAR_LINGER_MS = 900;
 /** How far from a drawn pixel, in art pixels, a click still counts. */
 const HIT_SLOP = 2;
 const HIT_ALPHA = 128;
+/** How far each character's clickable area reaches from its edge of the screen, in art pixels. */
+const DEV_REACH = 96;
+const BOT_REACH = 136;
 
 function byId<T extends HTMLElement>(id: string, type: new () => T): T {
   const element = document.getElementById(id);
@@ -41,18 +45,21 @@ const toolbar = byId('toolbar', HTMLDivElement);
 const handle = byId('drag', HTMLButtonElement);
 const muteButton = byId('mute', HTMLButtonElement);
 
-function sizeCanvas(): void {
-  canvas.width = SCENE_WIDTH;
-  canvas.height = SCENE_HEIGHT;
+/** Fits the canvas to the window and returns its width in art pixels. */
+function sizeCanvas(): number {
   // Every art pixel must cover a whole number of screen pixels, or fractional display
   // scaling (125%, 175%) makes some wider than others. Round down so the scene fits.
   const dpr = window.devicePixelRatio;
   const scale = Math.max(1, Math.floor(SCENE_SCALE * dpr)) / dpr;
-  canvas.style.width = `${SCENE_WIDTH * scale}px`;
+  const width = Math.max(MIN_SCENE_WIDTH, Math.floor(window.innerWidth / scale));
+  canvas.width = width;
+  canvas.height = SCENE_HEIGHT;
+  canvas.style.width = `${width * scale}px`;
   canvas.style.height = `${SCENE_HEIGHT * scale}px`;
+  return width;
 }
 
-/** The canvas is small and read on every mouse move, so keep it in main memory. */
+/** The canvas is low-resolution and read on every mouse move, so keep it in main memory. */
 function sceneContext(): CanvasRenderingContext2D {
   const context = canvas.getContext('2d', { willReadFrequently: true });
   if (!context) throw new Error('2D canvas is not available');
@@ -93,9 +100,11 @@ function runLoop(scene: Scene, ctx: CanvasRenderingContext2D): () => void {
 
 function overScene(ctx: CanvasRenderingContext2D, clientX: number, clientY: number): boolean {
   const box = canvas.getBoundingClientRect();
-  const x = Math.floor(((clientX - box.left) / box.width) * SCENE_WIDTH);
+  const x = Math.floor(((clientX - box.left) / box.width) * canvas.width);
   const y = Math.floor(((clientY - box.top) / box.height) * SCENE_HEIGHT);
-  if (x < 0 || y < 0 || x >= SCENE_WIDTH || y >= SCENE_HEIGHT) return false;
+  if (x < 0 || y < 0 || x >= canvas.width || y >= SCENE_HEIGHT) return false;
+  // The lash flying past the middle of the screen must not catch clicks.
+  if (x > DEV_REACH && x < canvas.width - BOT_REACH) return false;
   const size = HIT_SLOP * 2 + 1;
   const { data } = ctx.getImageData(x - HIT_SLOP, y - HIT_SLOP, size, size);
   for (let i = 3; i < data.length; i += 4) {
@@ -133,8 +142,12 @@ function wireMouse(ctx: CanvasRenderingContext2D, onWhip: () => void): void {
   // The main process forwards mouse moves even while clicks fall through to what is below.
   document.addEventListener('mousemove', (event) => {
     if (dragging) return;
-    const hit = overToolbar(event) || overScene(ctx, event.clientX, event.clientY);
+    const onToolbar = overToolbar(event);
+    const hit = onToolbar || overScene(ctx, event.clientX, event.clientY);
     setInteractive(hit);
+    if (hit && !onToolbar) {
+      toolbar.classList.toggle('at-dev', event.clientX < window.innerWidth / 2);
+    }
     if (hit) showToolbar();
     // Crossing empty space between the bot and the toolbar should not close it at once.
     else if (toolbar.classList.contains('visible')) hideToolbarSoon();
@@ -185,17 +198,18 @@ async function start(): Promise<void> {
   const early: OverlayEvent[] = [];
   let deliver = (event: OverlayEvent): void => void early.push(event);
   api.onEvent((event) => deliver(event));
-  const applyMuted = (muted: boolean): void => {
-    sfx.muted = muted;
+  const applySound = (sound: SoundSettings): void => {
+    sfx.configure(sound);
+    const { muted } = sound;
     muteButton.classList.toggle('off', muted);
     const title = muted ? 'Unmute' : 'Mute';
     muteButton.title = title;
     muteButton.setAttribute('aria-label', title);
   };
-  api.onMuted(applyMuted);
+  api.onSound(applySound);
 
-  const { muted, sprites, lastEvents } = await api.init();
-  applyMuted(muted);
+  const { sound, sprites, lastEvents } = await api.init();
+  applySound(sound);
   const dev = await loadSheet(sprites.dev, DEV_LAYOUT, drawDevSheet);
   const bots = Object.fromEntries(
     await Promise.all(
@@ -206,16 +220,18 @@ async function start(): Promise<void> {
     ),
   ) as Record<Agent, SpriteSheet<BotAnimation>>;
 
-  sizeCanvas();
-  window.addEventListener('resize', sizeCanvas);
-  const ctx = sceneContext();
   const scene = new Scene(dev, bots, sfx);
+  const resize = (): void => scene.resize(sizeCanvas());
+  resize();
+  window.addEventListener('resize', resize);
+  const ctx = sceneContext();
   const wake = runLoop(scene, ctx);
   deliver = (event) => {
     scene.handle(event);
     wake();
   };
-  [...lastEvents, ...early].forEach(deliver);
+  lastEvents.forEach((event) => scene.restore(event));
+  early.forEach(deliver);
   wireMouse(ctx, () => deliver({ agent: 'claude', session: '', state: 'whip' }));
 }
 

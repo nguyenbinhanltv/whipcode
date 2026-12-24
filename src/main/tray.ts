@@ -1,4 +1,5 @@
 import { Menu, Tray, nativeImage, type NativeImage } from 'electron';
+import { VOLUMES, type SoundSettings } from '../shared/types';
 import { WHIP_ACCELERATOR } from './hotkey';
 
 /** `#` body, `o` face, `.` empty. Drawn in code so the app ships without image files. */
@@ -63,7 +64,7 @@ function trayImage(): NativeImage {
 
 export interface TrayState {
   visible: boolean;
-  muted: boolean;
+  sound: SoundSettings;
   alwaysOnTop: boolean;
   /** One line about the hook server, e.g. its address or why it is not running. */
   hookStatus: string;
@@ -73,7 +74,7 @@ export interface TrayState {
 export interface TrayActions {
   toggleVisible(): void;
   whip(): void;
-  toggleMute(): void;
+  setSound(change: Partial<SoundSettings>): void;
   resetPosition(): void;
   toggleAlwaysOnTop(): void;
   quit(): void;
@@ -91,6 +92,7 @@ export class AppTray {
 
   update(state: TrayState): void {
     const { actions } = this;
+    const { muted, volume, voice, typing } = state.sound;
     this.tray.setContextMenu(
       Menu.buildFromTemplate([
         {
@@ -107,9 +109,34 @@ export class AppTray {
         },
         { type: 'separator' },
         {
-          label: state.muted ? 'Unmute Sound' : 'Mute Sound',
-          click: () => actions.toggleMute(),
+          label: muted ? 'Unmute Sound' : 'Mute Sound',
+          click: () => actions.setSound({ muted: !muted }),
         },
+        {
+          label: 'Volume',
+          enabled: !muted,
+          submenu: VOLUMES.map((level) => ({
+            label: `${level.charAt(0).toUpperCase()}${level.slice(1)}`,
+            type: 'radio' as const,
+            checked: level === volume,
+            click: () => actions.setSound({ volume: level }),
+          })),
+        },
+        {
+          label: 'Beep Voices',
+          type: 'checkbox',
+          enabled: !muted,
+          checked: voice,
+          click: () => actions.setSound({ voice: !voice }),
+        },
+        {
+          label: 'Typing Sound',
+          type: 'checkbox',
+          enabled: !muted,
+          checked: typing,
+          click: () => actions.setSound({ typing: !typing }),
+        },
+        { type: 'separator' },
         {
           label: 'Always on Top',
           type: 'checkbox',

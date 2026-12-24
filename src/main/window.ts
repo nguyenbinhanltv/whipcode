@@ -1,17 +1,19 @@
 import { join } from 'node:path';
-import { BrowserWindow, screen, type Rectangle } from 'electron';
-import { SCENE_HEIGHT, SCENE_SCALE, SCENE_WIDTH } from '../shared/types';
+import { BrowserWindow, screen, type Display, type Point, type Rectangle } from 'electron';
+import { SCENE_HEIGHT, SCENE_SCALE } from '../shared/types';
 import type { Store } from './store';
 
-const WIDTH = SCENE_WIDTH * SCENE_SCALE;
 const HEIGHT = SCENE_HEIGHT * SCENE_SCALE;
 const MARGIN = 12;
 
-/** The transparent overlay window, plus everything about where it sits on screen. */
+/**
+ * The transparent overlay window, plus everything about where it sits on screen. It is a strip
+ * as wide as the display, so the two characters can stand at opposite edges.
+ */
 export class OverlayWindow {
   readonly win: BrowserWindow;
-  /** Cursor offset inside the window while the drag handle is held. */
-  private grab: { x: number; y: number } | null = null;
+  /** How far below the window's top the cursor holds the drag handle. */
+  private grab: number | null = null;
 
   constructor(
     private readonly store: Store,
@@ -58,7 +60,7 @@ export class OverlayWindow {
     this.win.webContents.on('will-navigate', (event) => event.preventDefault());
     this.win.once('ready-to-show', () => this.show());
 
-    const reflow = (): void => this.moveTo(this.homeBounds());
+    const reflow = (): void => this.win.setBounds(this.homeBounds());
     screen.on('display-removed', reflow);
     screen.on('display-added', reflow);
     screen.on('display-metrics-changed', reflow);
@@ -101,64 +103,52 @@ export class OverlayWindow {
 
   resetPosition(): void {
     this.store.set('position', null);
-    this.moveTo(this.homeBounds());
+    this.win.setBounds(this.homeBounds());
   }
 
   dragStart(): void {
-    const cursor = screen.getCursorScreenPoint();
-    const { x, y } = this.win.getBounds();
-    this.grab = { x: cursor.x - x, y: cursor.y - y };
+    this.grab = screen.getCursorScreenPoint().y - this.win.getBounds().y;
   }
 
+  /** Follows the cursor up and down, and onto another display. */
   dragMove(): void {
-    if (!this.grab) return;
+    if (this.grab === null) return;
     const cursor = screen.getCursorScreenPoint();
-    this.moveTo({ x: cursor.x - this.grab.x, y: cursor.y - this.grab.y });
+    const display = screen.getDisplayNearestPoint(cursor);
+    // Always pass the size: setPosition alone drifts on Windows with fractional scaling.
+    this.win.setBounds(stripOn(display, cursor.y - this.grab));
   }
 
   dragEnd(): void {
-    if (!this.grab) return;
+    if (this.grab === null) return;
     this.dragMove();
     this.grab = null;
-    const { x, y } = clampToDisplay(this.win.getBounds());
-    this.moveTo({ x, y });
+    const { x, y } = this.win.getBounds();
     this.store.set('position', { x, y });
   }
 
-  private moveTo({ x, y }: { x: number; y: number }): void {
-    // Always pass the size: setPosition alone drifts on Windows with fractional scaling.
-    this.win.setBounds({ x: Math.round(x), y: Math.round(y), width: WIDTH, height: HEIGHT });
-  }
-
-  /** The saved position if its display is still there, else the bottom-right corner. */
+  /** The saved height if its display is still there, else the bottom of the main display. */
   private homeBounds(): Rectangle {
     const saved = this.store.get('position');
-    if (saved) {
-      const bounds = { ...saved, width: WIDTH, height: HEIGHT };
-      const onScreen = screen.getAllDisplays().some((d) => overlaps(d.bounds, bounds));
-      if (onScreen) return clampToDisplay(bounds);
-    }
-    const area = screen.getPrimaryDisplay().workArea;
-    return {
-      x: area.x + area.width - WIDTH - MARGIN,
-      y: area.y + area.height - HEIGHT - MARGIN,
-      width: WIDTH,
-      height: HEIGHT,
-    };
+    const display = saved && screen.getAllDisplays().find(({ bounds }) => contains(bounds, saved));
+    if (saved && display) return stripOn(display, saved.y);
+    const primary = screen.getPrimaryDisplay();
+    const { y, height } = primary.workArea;
+    return stripOn(primary, y + height - HEIGHT - MARGIN);
   }
 }
 
-function overlaps(a: Rectangle, b: Rectangle): boolean {
-  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+function contains(area: Rectangle, { x, y }: Point): boolean {
+  return x >= area.x && x < area.x + area.width && y >= area.y && y < area.y + area.height;
 }
 
-function clampToDisplay(bounds: Rectangle): Rectangle {
-  const area = screen.getDisplayMatching(bounds).bounds;
-  const clamp = (value: number, min: number, max: number): number =>
-    Math.max(min, Math.min(value, max));
+/** Edge to edge between any side docks, and never above or below the display. */
+function stripOn({ bounds, workArea }: Display, y: number): Rectangle {
+  const lowest = bounds.y + bounds.height - HEIGHT;
   return {
-    ...bounds,
-    x: clamp(bounds.x, area.x, area.x + area.width - bounds.width),
-    y: clamp(bounds.y, area.y, area.y + area.height - bounds.height),
+    x: workArea.x,
+    y: Math.round(Math.max(bounds.y, Math.min(y, lowest))),
+    width: workArea.width,
+    height: HEIGHT,
   };
 }

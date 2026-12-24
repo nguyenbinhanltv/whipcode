@@ -6,6 +6,7 @@ import {
   IPC,
   type InitPayload,
   type OverlayEvent,
+  type SoundSettings,
   type SpriteSources,
 } from '../shared/types';
 import { startHookServer, type HookServer } from './hook-server';
@@ -72,16 +73,22 @@ async function main(): Promise<void> {
     broadcast({ agent: 'claude', session: '', state: 'whip' });
   };
 
-  const toggleMute = (): void => {
-    store.set('muted', !store.get('muted'));
-    win.webContents.send(IPC.muted, store.get('muted'));
+  const sound = (): SoundSettings => ({
+    muted: store.get('muted'),
+    volume: store.get('volume'),
+    voice: store.get('voice'),
+    typing: store.get('typing'),
+  });
+  const setSound = (change: Partial<SoundSettings>): void => {
+    store.update(change);
+    win.webContents.send(IPC.sound, sound());
     refreshTray();
   };
 
   const tray = new AppTray({
     toggleVisible: () => (overlay.visible ? overlay.hide() : overlay.show()),
     whip,
-    toggleMute,
+    setSound,
     resetPosition: () => {
       overlay.resetPosition();
       overlay.show();
@@ -98,7 +105,7 @@ async function main(): Promise<void> {
   function refreshTray(): void {
     tray.update({
       visible: overlay.visible,
-      muted: store.get('muted'),
+      sound: sound(),
       alwaysOnTop: store.get('alwaysOnTop'),
       hookStatus,
       hotkeyActive,
@@ -109,7 +116,7 @@ async function main(): Promise<void> {
   ipcMain.handle(
     IPC.init,
     (): InitPayload => ({
-      muted: store.get('muted'),
+      sound: sound(),
       sprites: loadSheets(),
       lastEvents: [...lastEvents.values()],
     }),
@@ -120,7 +127,7 @@ async function main(): Promise<void> {
   ipcMain.on(IPC.dragStart, () => overlay.dragStart());
   ipcMain.on(IPC.dragMove, () => overlay.dragMove());
   ipcMain.on(IPC.dragEnd, () => overlay.dragEnd());
-  ipcMain.on(IPC.toggleMute, toggleMute);
+  ipcMain.on(IPC.toggleMute, () => setSound({ muted: !store.get('muted') }));
   ipcMain.on(IPC.hide, () => overlay.hide());
 
   app.on('second-instance', () => overlay.show());

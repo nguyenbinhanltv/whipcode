@@ -1,10 +1,10 @@
 # claude-whipper
 
-A tiny pixel-art overlay for your desktop. On the left, a dev in a `DEADLINE` headband with a
-whip. On the right, a bot typing for its life. It sits in the bottom-right corner, stays out of the
-way of your clicks, and can follow what Claude Code, Codex, Grok Build and Antigravity are doing.
+A tiny pixel-art overlay for your desktop. At the left edge of the screen, a dev in a `DEADLINE`
+headband with a very long whip. At the right edge, a bot typing for its life. They stand at the
+bottom of the screen, stay out of the way of your clicks, and can follow what Claude Code, Codex, Grok Build and Antigravity are doing.
 
-**It is visual only.** Cracking the whip plays an animation and a sound. The app never sends
+**It is visual only.** Cracking the whip plays an animation and some sounds. The app never sends
 `Ctrl+C`, keystrokes or signals to your terminal or any other program.
 
 ## Run it
@@ -38,9 +38,12 @@ Windows, **More info > Run anyway**.
 - **Whip:** press `Cmd+Shift+W` (macOS) or `Ctrl+Shift+W` (Windows) anywhere, or click a character.
   The shortcut is global, so other apps do not receive it while claude-whipper is running.
 - **Combo:** keep whipping. The counter resets after 4 seconds; 5 in a row is `OVERCLOCKED!`.
-- **Move, mute or hide:** hover a character to show the toolbar, and drag the dotted handle to move
-  the overlay. The position is remembered.
-- **Everything else** is in the menu bar (macOS) or system tray (Windows): show or hide, whip, mute,
+- **Move, mute or hide:** hover a character to show the toolbar. Drag the dotted handle up or
+  down, or onto another display. The position is remembered.
+- **Sound:** the characters talk in beeps when you whip, when an agent finishes and when one needs
+  you. Lines keep a few seconds apart, and sessions that finish together share one. The tray menu has
+  the volume, `Beep Voices`, and `Typing Sound` (off by default). Muting or hiding silences everything.
+- **Everything else** is in the menu bar (macOS) or system tray (Windows): show or hide, whip, sound,
   always on top, reset position, quit.
 
 Empty areas of the overlay let clicks through to whatever is underneath.
@@ -154,7 +157,8 @@ To use your own characters, see [`assets/README.md`](assets/README.md).
 - `src/main/`: window, tray, hotkey, hook server, settings; `agent-hooks.ts` translates each agent's hooks
 - `src/preload/`: the only bridge between the two sides
 - `src/renderer/`: `scene.ts` (state and drawing), `agents.ts` (which agent to show), `sprites.ts`,
-  `particles.ts`, `audio.ts`, `font.ts`, and `app.ts` (startup, mouse handling)
+  `particles.ts`, `audio.ts` (sounds), `voice.ts` (beep voices), `chatter.ts` (who speaks when),
+  `font.ts`, and `app.ts` (startup, mouse handling)
 - `src/shared/types.ts`: the types and IPC channel names both sides use
 
 There are no runtime dependencies. All art, icons and sounds are generated in code.
