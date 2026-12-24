@@ -17,6 +17,8 @@ export interface Bubble {
   /** The worktree, on a tab of its own. */
   branch: string | null;
   agent: Worker;
+  /** Of the project's tab, instead of the agent's colour. */
+  color: string | null;
   /** How full the context is in percent, on a second tab. */
   context: number | null;
   /** How wide all tabs may get together. The name of the worktree is cut to fit. */
@@ -33,7 +35,7 @@ const levelColor = (percent: number): string =>
 /** A speech bubble with its tail at `tail`, no further right than `right`. Returns its outline. */
 export function drawBubble(
   ctx: Ctx,
-  { text, project, branch, agent, context, tabRoom }: Bubble,
+  { text, project, branch, agent, color, context, tabRoom }: Bubble,
   tail: number,
   right: number,
   time: number,
@@ -58,12 +60,12 @@ export function drawBubble(
   const line = (stem + '.'.repeat(shown)).padEnd(stem.length + dots.length) + rest;
   drawText(ctx, line, x + 4, y + 2, INK);
 
-  const tab = (title: string, color: string) => ({
+  const tab = (title: string, shade: string) => ({
     title,
-    color,
+    shade,
     width: smallTextWidth(title) + 6,
   });
-  const names = project ? [tab(project.toUpperCase(), BOT_COLORS[agent].body)] : [];
+  const names = project ? [tab(project.toUpperCase(), color ?? BOT_COLORS[agent].body)] : [];
   const levels = context === null ? [] : [tab(`${context}%`, levelColor(context))];
   if (branch) {
     const free = tabRoom - [...names, ...levels].reduce((sum, { width }) => sum + width + 1, 0);
@@ -74,9 +76,9 @@ export function drawBubble(
   const tabs = [...names, ...levels];
   const top = y - 9 - rise;
   let left = Math.min(x + 2, right - tabs.reduce((sum, { width }) => sum + width + 2, 0));
-  for (const { title, color, width: wide } of tabs) {
+  for (const { title, shade, width: wide } of tabs) {
     box(ctx, left, top, wide + 2, 9, INK);
-    box(ctx, left + 1, top + 1, wide, 8, color);
+    box(ctx, left + 1, top + 1, wide, 8, shade);
     drawSmallText(ctx, title, left + 4, top + 2, '#ffffff');
     left += wide + 1;
   }

@@ -14,6 +14,7 @@ import {
   WEAPONS,
   type Agent,
   type HookStatus,
+  type OverlayEvent,
   type QuietHours,
   type Size,
   type Volume,
@@ -47,24 +48,62 @@ const ICON = [
 type Bgra = readonly [number, number, number, number];
 const CLEAR: Bgra = [0, 0, 0, 0];
 
-function drawIcon(palette: Record<string, Bgra>, zoom: number): Buffer {
-  const size = ICON.length * zoom;
+/** Digits for the badge, three pixels wide. */
+const DIGITS = ['###.', '.#..', '##..', '##..', '#.#.', '###.', '###.', '###.', '###.', '###.'].map(
+  (top, digit) => [
+    top,
+    ...[
+      ['#.#.', '#.#.', '#.#.', '###.'],
+      ['##..', '.#..', '.#..', '###.'],
+      ['..#.', '.#..', '#...', '###.'],
+      ['..#.', '.#..', '..#.', '##..'],
+      ['#.#.', '###.', '..#.', '..#.'],
+      ['#...', '##..', '..#.', '##..'],
+      ['#...', '###.', '#.#.', '###.'],
+      ['..#.', '.#..', '.#..', '.#..'],
+      ['#.#.', '###.', '#.#.', '###.'],
+      ['#.#.', '###.', '..#.', '###.'],
+    ][digit]!,
+  ],
+);
+
+/** The icon with a red badge in the corner: `b` is the badge, `n` the number on it. */
+function withBadge(icon: readonly string[], count: number): string[] {
+  const digit = DIGITS[Math.min(count, 9)] ?? [];
+  return icon.map((row, y) =>
+    [...row]
+      .map((pixel, x) => {
+        if (x < 9 || y < 7) return pixel;
+        return digit[y - 9]?.[x - 11] === '#' ? 'n' : 'b';
+      })
+      .join(''),
+  );
+}
+
+function drawIcon(icon: readonly string[], palette: Record<string, Bgra>, zoom: number): Buffer {
+  const size = icon.length * zoom;
   const pixels = Buffer.alloc(size * size * 4);
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      const key = ICON[Math.floor(y / zoom)]?.[Math.floor(x / zoom)] ?? '.';
+      const key = icon[Math.floor(y / zoom)]?.[Math.floor(x / zoom)] ?? '.';
       pixels.set(palette[key] ?? CLEAR, (y * size + x) * 4);
     }
   }
   return pixels;
 }
 
-function trayImage(): NativeImage {
+function trayImage(waiting = 0): NativeImage {
   const mac = process.platform === 'darwin';
   // macOS recolours template images to match the menu bar, so only alpha matters there.
   const palette: Record<string, Bgra> = mac
     ? { '#': [0, 0, 0, 255] }
-    : { '#': [0x57, 0x77, 0xd9, 255], o: [255, 255, 255, 255] };
+    : {
+        '#': [0x57, 0x77, 0xd9, 255],
+        o: [255, 255, 255, 255],
+        b: [0x3c, 0x2b, 0xe0, 255],
+        n: [255, 255, 255, 255],
+      };
+  const icon = waiting > 0 ? withBadge(ICON, waiting) : ICON;
   const size = ICON.length;
   const image = nativeImage.createEmpty();
   for (const scaleFactor of [1, 2, 3]) {
@@ -73,7 +112,7 @@ function trayImage(): NativeImage {
       width: size * scaleFactor,
       height: size * scaleFactor,
       buffer: nativeImage
-        .createFromBitmap(drawIcon(palette, scaleFactor), {
+        .createFromBitmap(drawIcon(icon, palette, scaleFactor), {
           width: size * scaleFactor,
           height: size * scaleFactor,
         })
@@ -90,6 +129,10 @@ export interface TrayState {
   settings: StoreData;
   /** It is a quiet hour right now. */
   quiet: boolean;
+  /** Until when it is quiet because you asked for it, in milliseconds. */
+  snoozedUntil: number | null;
+  /** Sessions that need you, the most patient one first. */
+  waiting: { event: OverlayEvent; text: string; since: string }[];
   /** One line about the hook server, e.g. its address or why it is not running. */
   hookStatus: string;
   hotkeyActive: boolean;
@@ -105,6 +148,9 @@ export interface TrayState {
 export interface TrayActions {
   toggleVisible(): void;
   whip(): void;
+  goTo(event: OverlayEvent): void;
+  /** Starts an hour of silence, or ends it. */
+  snooze(on: boolean): void;
   change(settings: Partial<StoreData>): void;
   resetPosition(): void;
   connect(agent: Agent): void;
@@ -127,6 +173,9 @@ const QUIET_HOURS: readonly QuietHours[] = [
   { from: '18:00', to: '09:00' },
   { from: '09:00', to: '17:00' },
 ];
+
+/** More than this would push the rest of the menu away. */
+const WAITING_LISTED = 5;
 
 /** Minutes until a deadline. The settings window takes any other number. */
 const COUNTDOWNS = [10, 25, 45, 60];
@@ -161,6 +210,7 @@ const shortTime = (time: number): string =>
 
 export class AppTray {
   private readonly tray: Tray;
+  private count = 0;
 
   constructor(private readonly actions: TrayActions) {
     this.tray = new Tray(trayImage());
@@ -201,8 +251,19 @@ export class AppTray {
     const withCurrent = <T>(options: readonly T[], current: T): readonly T[] =>
       options.some((option) => isDeepStrictEqual(option, current)) ? options : [...options, current];
 
+    this.showCount(state.waiting.length, say);
     this.tray.setContextMenu(
       Menu.buildFromTemplate([
+        ...(state.waiting.length === 0
+          ? []
+          : [
+              { label: say('Waiting for You'), enabled: false },
+              ...state.waiting.slice(0, WAITING_LISTED).map(({ event, text, since }) => ({
+                label: say('{0} (since {1})', text, since),
+                click: () => actions.goTo(event),
+              })),
+              { type: 'separator' as const },
+            ]),
         {
           label: say(state.visible ? 'Hide Overlay' : 'Show Overlay'),
           click: () => actions.toggleVisible(),
@@ -238,6 +299,13 @@ export class AppTray {
         {
           label: say(muted ? 'Unmute Sound' : 'Mute Sound'),
           click: () => actions.change({ muted: !muted }),
+        },
+        {
+          label:
+            state.snoozedUntil === null
+              ? say('Quiet for an Hour')
+              : say('Quiet till {0} (End Now)', shortTime(state.snoozedUntil)),
+          click: () => actions.snooze(state.snoozedUntil === null),
         },
         {
           label: say(state.quiet ? 'Sound (quiet hours now)' : 'Sound'),
@@ -388,6 +456,16 @@ export class AppTray {
         { label: say('Quit'), click: () => actions.quit() },
       ]),
     );
+  }
+
+  /** How many sessions need you: next to the icon on macOS, on the icon elsewhere. */
+  private showCount(count: number, say: Say): void {
+    if (count === this.count) return;
+    this.count = count;
+    if (process.platform === 'darwin') this.tray.setTitle(count > 0 ? ` ${count}` : '');
+    else this.tray.setImage(trayImage(count));
+    const news = count === 1 ? say('1 session needs you') : say('{0} sessions need you', count);
+    this.tray.setToolTip(count > 0 ? `Claude Whipper: ${news}` : 'Claude Whipper');
   }
 
   destroy(): void {

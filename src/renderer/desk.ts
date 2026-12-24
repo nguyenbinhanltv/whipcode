@@ -70,6 +70,7 @@ export interface Room {
   readonly silenceAfter: number;
   /** When the usage limit that has been reached ends, in milliseconds, if that is known. */
   readonly limitEnds: number | null;
+  colorOf(project: string | null): string | null;
   readonly overclocked: boolean;
   /** Seconds since the dev last reached for the whip. */
   readonly sinceWhip: number;
@@ -331,7 +332,7 @@ export class Desk {
     }
     if (room.dark) drawLamp(ctx);
     else if (room.outfit === 'tet') drawBlossom(ctx);
-    this.drawTable(ctx, status.name ?? this.agent);
+    this.drawTable(ctx, status.name ?? this.agent, room.colorOf(status.project));
     if (status.mode) drawMode(ctx, status.mode, room.time, room.calm);
     this.drawBot(ctx, status);
     this.drawSituation(ctx, status);
@@ -360,6 +361,7 @@ export class Desk {
         ...status,
         project: status.nick ?? status.project,
         text: crowded ? letters(text).slice(0, MAX_SIDE_TEXT).join('') : text,
+        color: this.room.colorOf(status.project),
         tabRoom: crowded ? MAX_SIDE_TABS : MAX_TABS,
       },
       this.offset + BOT_X - 2,
@@ -368,7 +370,7 @@ export class Desk {
     );
   }
 
-  private drawTable(ctx: Ctx, title: string): void {
+  private drawTable(ctx: Ctx, title: string, runner: string | null): void {
     box(ctx, 93, DESK_TOP - 1, 62, 13, INK);
     box(ctx, 95, 90, 7, 7, INK);
     box(ctx, 146, 90, 7, 7, INK);
@@ -377,6 +379,8 @@ export class Desk {
     box(ctx, 94, DESK_TOP, 60, 9, '#c98d5e');
     box(ctx, 94, DESK_TOP, 60, 1, '#e3ad7c');
     box(ctx, 94, 88, 60, 3, '#8f5d3c');
+    // A cloth in the colour of the project.
+    if (runner) box(ctx, 94, DESK_TOP, 60, 2, runner);
 
     // Name plate hanging between the desk legs.
     const name = title.toUpperCase();

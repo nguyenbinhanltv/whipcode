@@ -1,13 +1,15 @@
 import {
   MIN_SCENE_WIDTH,
   SCENE_HEIGHT,
-  type Worker,
+  type Banner,
   type Mark,
   type Mode,
   type OverlayEvent,
   type Usage,
   type Weapon,
+  type Worker,
 } from '../shared/types';
+import { PROJECT_COLORS, ruleFor, type ProjectRules } from '../shared/projects';
 import { say, type Language, type Text } from '../shared/strings';
 import { AgentBoard, type AgentStatus, type BaseState } from './agents';
 import type { Sfx } from './audio';
@@ -35,6 +37,10 @@ const OVERCLOCK_AT = 5;
 
 const MUG_FOR = 25;
 const BANNER_FOR = 5;
+/** A sign with news stays longer, because you may not be looking yet. */
+const NEWS_FOR = 12;
+/** Seconds. A turn as short as this gets a small celebration. */
+const BRIEF = 15;
 
 /** How far each desk stands from the right-most one. The rack fits between the first two. */
 const DESK_OFFSETS = [0, -140, -256] as const;
@@ -52,6 +58,8 @@ const MODE_TEXTS: Record<Mode, Text> = {
 export interface SessionRow {
   agent: Worker;
   session: string;
+  /** Of the project, or else of the agent. */
+  color: string;
   name: string;
   text: string;
   canOpen: boolean;
@@ -86,7 +94,7 @@ export class Scene implements Room {
 
   time = 0;
   private mugLeft = 0;
-  private banner = { head: '', title: '', left: 0 };
+  private banner = { head: '', title: '', left: 0, total: BANNER_FOR };
   /** When the countdown ends, in milliseconds. */
   deadline: number | null = null;
   private readonly gauges: Gauges;
@@ -97,6 +105,7 @@ export class Scene implements Room {
   calm = false;
   language: Language = 'en';
   silenceAfter = 5;
+  projects: ProjectRules = {};
 
   constructor(
     public sheets: Sheets,
@@ -153,11 +162,12 @@ export class Scene implements Room {
     const known = context === null ? doing : say(language, '{0}, {1}% full', doing, context);
     const text = mode ? `${known}, ${say(language, MODE_TEXTS[mode])}` : known;
     const title = project ?? name ?? agent;
-    return { agent, session, canOpen, mark, name: branch ? `${title} (${branch})` : title, text };
+    const color = this.colorOf(status.project) ?? BOT_COLORS[agent].light;
+    return { agent, session, color, canOpen, mark, name: branch ? `${title} (${branch})` : title, text };
   }
 
-  mark(row: SessionRow, mark: Mark | null): void {
-    this.board.mark(row.agent, row.session, mark);
+  mark({ agent, session }: Pick<SessionRow, 'agent' | 'session'>, mark: Mark | null): void {
+    this.board.mark(agent, session, mark);
     this.seatEveryone();
   }
 
@@ -182,6 +192,12 @@ export class Scene implements Room {
 
   get limitEnds(): number | null {
     return this.gauges.resetOf();
+  }
+
+  /** The colour you gave to a project. */
+  colorOf(project: string | null): string | null {
+    const { color } = ruleFor(this.projects, project);
+    return color ? PROJECT_COLORS[color] : null;
   }
 
   get overclocked(): boolean {
@@ -223,7 +239,7 @@ export class Scene implements Room {
 
   /** A question has been open for a while. */
   remind(event: OverlayEvent): void {
-    this.sfx.ask();
+    this.sfx.news('question');
     this.chatter.hear(event);
   }
 
@@ -236,14 +252,23 @@ export class Scene implements Room {
   }
 
   celebrate(title: Text): void {
-    this.banner = { head: 'ACHIEVEMENT!', title: say(this.language, title), left: BANNER_FOR };
+    this.showBanner('ACHIEVEMENT!', say(this.language, title), BANNER_FOR);
     this.sfx.unlock();
   }
 
   /** The countdown is over. */
   alarm(): void {
-    this.banner = { head: 'DEADLINE!', title: say(this.language, 'Time is up!'), left: BANNER_FOR };
+    this.showBanner('DEADLINE!', say(this.language, 'Time is up!'), BANNER_FOR);
     this.sfx.alarm();
+  }
+
+  /** A sign with news from the main process. */
+  announce({ head, text }: Banner): void {
+    this.showBanner(head, text, NEWS_FOR);
+  }
+
+  private showBanner(head: string, title: string, seconds: number): void {
+    this.banner = { head, title, left: seconds, total: seconds };
   }
 
   /** Context and limits, as Claude Code reports them. The bot speaks up when they run low. */
@@ -275,22 +300,24 @@ export class Scene implements Room {
     this.particles.clearSnores();
     this.seatEveryone();
     if (event.mark === 'muted') return;
-    this.chatter.hear(event);
+    // An answer after a few seconds is no reason for a party.
+    const brief = state === 'done' && event.took !== undefined && event.took < BRIEF;
+    this.chatter.hear(brief ? { ...event, state: 'idle' } : event);
     const at = this.deskOf(event);
     if (slept && event.newTurn) at?.say('Good morning!');
     const x = BOT_X + (at ?? this.desks[0]).offset;
     if (state === 'idle' && event.label) {
-      this.sfx.ask();
+      this.sfx.news('question');
     } else if (state === 'done') {
-      this.sfx.done();
+      this.sfx.news('done', brief);
       // Someone without a desk finished: celebrate in their colours, at someone else's desk.
       const { body, light } = BOT_COLORS[event.agent];
-      if (shown) this.particles.confetti(x, 46, 45);
-      else this.particles.confetti(x, 46, 24, [body, light, '#ffffff']);
+      if (shown) this.particles.confetti(x, 46, brief ? 12 : 45);
+      else this.particles.confetti(x, 46, brief ? 8 : 24, [body, light, '#ffffff']);
     } else if (state === 'idle' && event.background) {
-      this.sfx.simmer();
+      this.sfx.news('done', true);
     } else if (state === 'error' && shown) {
-      this.sfx.error();
+      this.sfx.news('error');
       this.particles.soot(x, 42, 9);
     }
   }
@@ -420,10 +447,10 @@ export class Scene implements Room {
   }
 
   private drawBanner(ctx: Ctx): void {
-    const { head, title, left } = this.banner;
+    const { head, title, left, total } = this.banner;
     if (left <= 0) return;
     // Slides down at first and back up at the end.
-    const y = 40 - Math.round(Math.max(0, 1 - left * 4, 1 - (BANNER_FOR - left) * 4) * 60);
+    const y = 40 - Math.round(Math.max(0, 1 - left * 4, 1 - (total - left) * 4) * 60);
     const x = 98;
     const width = Math.max(textWidth(title), 66) + 10;
     ctx.fillStyle = INK;

@@ -163,15 +163,14 @@ function blocked(payload: Json): State {
   return { ...ERROR, label: short === '' ? 'Denied' : `Denied: ${short}`, problem: 'blocked' };
 }
 
-/** Commands and the like that go on after the turn. Subagents report for themselves. */
-function inBackground(payload: Json): number {
+/** Ids of commands and the like that go on after the turn. Subagents report for themselves. */
+function backgroundJobs(payload: Json): string[] {
   const tasks = payload['background_tasks'];
-  if (!Array.isArray(tasks)) return 0;
-  return tasks.filter((task) => {
-    const { type, status } = asObject(task);
-    const over = typeof status === 'string' && /^(completed|failed|killed|stopped)$/.test(status);
-    return !over && type !== 'subagent';
-  }).length;
+  if (!Array.isArray(tasks)) return [];
+  return tasks.map(asObject).flatMap((task) => {
+    const over = /^(completed|failed|killed|stopped)$/.test(text(task, 'status'));
+    return over || task['type'] === 'subagent' ? [] : [text(task, 'id').slice(0, MAX_ID)];
+  });
 }
 
 function toState(agent: Agent, event: string, payload: Json): State | null {
@@ -220,9 +219,7 @@ function toState(agent: Agent, event: string, payload: Json): State | null {
       if (reason !== '' && reason !== 'end_turn') return null;
       const ending = text(payload, 'terminationReason');
       if (ending === 'USER_CANCELED') return IDLE;
-      if (ending === 'ERROR' || text(payload, 'error') !== '') return ERROR;
-      const background = inBackground(payload);
-      return background > 0 ? { ...IDLE, background } : DONE;
+      return ending === 'ERROR' || text(payload, 'error') !== '' ? ERROR : DONE;
     }
     case 'interrupt':
     case 'stopcancelled':
@@ -338,6 +335,8 @@ export class AgentHooks {
   private readonly last = new RecentMap<Last>();
   private readonly tasks = new RecentMap<TaskList>();
   private readonly traits = new RecentMap<Traits>();
+  /** What was still running in the background when a session last stopped. */
+  private readonly jobs = new RecentMap<string[]>();
 
   /**
    * `eventName` comes from the URL, for agents whose payload does not name its event.
@@ -362,8 +361,9 @@ export class AgentHooks {
     this.countTasks(`${agent}/${parent}`, event, payload);
     const subagent = text(payload, 'agent_id').slice(0, MAX_ID);
     const { title, mode } = this.traitsOf(`${agent}/${parent}`, payload, subagent !== '');
-    const state = toState(agent, event, payload);
+    let state = toState(agent, event, payload);
     if (!state) return [];
+    if (state === DONE && subagent === '') state = this.afterTurn(`${agent}/${parent}`, payload);
 
     const session = subagent === '' ? parent : `${parent}/${subagent}`;
     const key = `${agent}/${session}`;
@@ -389,6 +389,7 @@ export class AgentHooks {
     if (event === 'sessionend') {
       this.tasks.delete(key);
       this.traits.delete(key);
+      this.jobs.delete(key);
       // Subagents that were cut off never report that they stopped.
       for (const other of [...this.last.keys()]) {
         if (!other.startsWith(`${key}/`)) continue;
@@ -397,6 +398,19 @@ export class AgentHooks {
       }
     }
     return events;
+  }
+
+  /**
+   * A turn that left something running is not done yet. But a server that has been running since
+   * an earlier turn is no reason to wait.
+   */
+  private afterTurn(key: string, payload: Json): State {
+    const running = backgroundJobs(payload);
+    const before = this.jobs.get(key) ?? [];
+    this.jobs.set(key, running);
+    if (running.length === 0) return DONE;
+    const news = running.some((id) => id === '' || !before.includes(id));
+    return { ...(news ? IDLE : DONE), background: running.length };
   }
 
   private traitsOf(key: string, payload: Json, subagent: boolean): Traits {
@@ -440,7 +454,7 @@ export class AgentHooks {
 
 /** Whether `next` says less about the session than what is already known. */
 function isOutdated(event: string, next: Last, last: Last): boolean {
-  const over = last.state === DONE || last.state.background !== undefined;
+  const over = last.state.state === 'done' || last.state.background !== undefined;
   // Claude says that it is idle a minute after it stopped, whatever goes on in the background.
   if (event === 'notification' && next.state === IDLE) return last.state.background !== undefined;
   // `Allow Bash?` says more than the notification that follows it.

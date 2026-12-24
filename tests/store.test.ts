@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { Store } from '../src/main/store';
+import { ruleFor } from '../src/shared/projects';
 
 const dir = mkdtempSync(join(tmpdir(), 'claude-whipper-store-'));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -38,4 +39,28 @@ test('changes are written to disk together', () => {
   assert.equal(saved.volume, 'low');
   assert.equal(saved.voice, false);
   assert.equal(saved.port, 4789);
+});
+
+test('sounds and project rules keep what makes sense', () => {
+  const store = open('rules.json', {
+    sounds: { question: 'bird', done: 'explosion' },
+    projects: {
+      shop: { mark: 'pinned', color: 'teal', secret: 1 },
+      constructor: { mark: 'hidden' },
+      nothing: {},
+      odd: 5,
+    },
+  });
+  assert.deepEqual(store.get('sounds'), { question: 'bird', done: 'chime', error: 'low' });
+  assert.deepEqual(store.get('projects'), {
+    shop: { mark: 'pinned', color: 'teal' },
+    constructor: { mark: 'hidden' },
+  });
+  assert.deepEqual(ruleFor(store.get('projects'), 'shop'), { mark: 'pinned', color: 'teal' });
+  assert.deepEqual(ruleFor({}, 'constructor'), {});
+  assert.deepEqual(ruleFor(store.get('projects'), undefined), {});
+  // The settings window sends the whole table when one rule changes.
+  assert.deepEqual(store.accept({ projects: { shop: { mark: undefined, color: 'red' } } }), {
+    projects: { shop: { color: 'red' } },
+  });
 });

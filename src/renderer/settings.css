@@ -73,6 +73,13 @@ section:first-child h2 {
   flex: 1;
 }
 
+.dot {
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+}
+
 .row small,
 p {
   display: block;

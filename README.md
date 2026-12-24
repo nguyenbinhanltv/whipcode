@@ -92,8 +92,17 @@ Run `pnpm dist` on the system you are building for.
 - **What it may do:** a sticker on the desk shows the permission mode: a blueprint for plan mode, a pencil when edits are
   accepted, a green arrow for auto mode, and a red light when it asks for nothing.
 - **Out of usage:** the bot sleeps when the usage limit is reached, and wakes up when Claude Code goes on.
+- **Who waits:** the menu bar shows how many sessions need you (on Windows, a badge on the tray icon), and the menu lists
+  them, the most patient one first. Record a second shortcut in the settings to go straight to that one.
 - **Questions you missed:** you hear a chime again after 1 and 5 minutes. While the overlay is hidden, you
   get a system notification instead.
+- **Long and short turns:** you get a notification when a turn took 5 minutes or more. You can change the time. Answers
+  that took a few seconds only get a small celebration.
+- **While you were away:** when you unlock the screen or come back after 5 idle minutes, a sign says what you missed, such
+  as `3 done, 1 waiting for 12m`.
+- **An hour of silence:** **Quiet for an Hour** in the menu stops all sounds and notifications.
+- **Projects:** in the settings window, give a project a colour, always keep it at a desk, mute it, or hide it. A hidden
+  project is not shown, counted or noted down at all.
 - **Go to the session (macOS):** click the speech bubble or a line in the list of sessions, and the app the
   session runs in comes to the front. It opens the app, not the exact window or tab.
 - **Something stuck:** when a busy session has not reported in for 5 minutes, the bot takes out a stopwatch
@@ -107,7 +116,7 @@ Run `pnpm dist` on the system you are building for.
 - **The calendar:** a desk lamp at night, hats around Christmas, and áo dài for Tết.
 
 Choose **Settings...** in the menu bar (macOS) or system tray (Windows) to change everything in one window: record
-a shortcut, try the weapons, connect agents, and dress the dev. There are four hairstyles, five hair colours and
+shortcuts, choose a sound for each kind of news, try the weapons, connect agents, and dress the dev. There are four hairstyles, five hair colours and
 five colours of clothes, or let the boss cat hold the whip. To add characters you drew yourself, drop their PNG files
 on that window. [`assets/README.md`](assets/README.md) explains how to draw them. The app speaks English and Vietnamese (tiếng Việt), also in the
 speech bubbles, and follows your system until you choose one.
@@ -166,7 +175,8 @@ agents do not report the approval itself.
 The hooks pass their hook data, which includes commands and file contents, to the overlay on your
 machine. It reads only the names of the event, the tool, the working folder and the session, the ids of the session and its
 tasks, the permission mode, how many commands run in the background, and status flags. If you turn on context and limits, it also reads those percentages and when they reset. It does not store or log the rest. The journal keeps folder names and times for 30 days,
-in a file on your computer. On macOS the hooks also say which app the session runs
+in a file on your computer. To notice that you are back, the app asks the system how long ago you last touched the keyboard or mouse, never what you
+typed. On macOS the hooks also say which app the session runs
 in, so that a click can bring it to the front. If the overlay is closed, the hooks do nothing.
 
 The Claude Code and Codex files have been run with Claude Code 2.1.355 and Codex CLI 0.180 on macOS. The
@@ -293,6 +303,7 @@ you save changes to the file, because it writes the file too, then start it agai
 | ----------------- | ------------------------------------------------------------------------------------- |
 | `port`            | The hook server's port. `CLAUDE_WHIPPER_PORT` wins over it.                           |
 | `hotkey`          | An [Electron accelerator](https://www.electronjs.org/docs/latest/tutorial/keyboard-shortcuts), such as `CommandOrControl+Alt+K`, or `""` for none |
+| `jumpHotkey`      | The same, for the shortcut to the session that has waited longest. `""` by default     |
 | `quietHours`      | `{ "from": "22:00", "to": "07:00" }`, or `null`                                       |
 | `language`        | `en`, `vi`, or `null` to follow the system                                            |
 | `opacity`         | 20 to 100                                                                             |
@@ -304,9 +315,12 @@ you save changes to the file, because it writes the file too, then start it agai
 | `clothes`         | `blue`, `green`, `purple`, `black` or `pink`                                          |
 | `pack`            | The name of a folder in `packs`, next to `config.json`, or `""` for the built-in characters |
 | `volume`          | `low`, `medium` or `high`                                                             |
+| `sounds`          | A sound for `question`, `done` and `error`: `doorbell`, `chime`, `low`, `harp`, `knock`, `bird` or `none` |
+| `notifyAfter`     | Minutes a turn has to take for a notification when it is done, up to 240, or 0 for never |
+| `projects`        | By name, such as `{ "shop": { "color": "teal", "mark": "pinned" } }`. Colours: `red`, `yellow`, `green`, `teal`, `blue`, `purple`, `pink`. Marks: `pinned`, `muted`, `hidden` |
 | `silenceAfter`    | Minutes without news before the bot takes out its stopwatch, up to 120, or 0 for never |
 | `desks`           | How many sessions may have a desk at once, 1 to 3                                     |
-| `muted`, `voice`, `typing`, `alwaysOnTop`, `hideFromCapture`, `hideOverFullScreen`, `reduceMotion`, `remindQuestions`, `journal`, `usage` | `true` or `false` |
+| `muted`, `voice`, `typing`, `alwaysOnTop`, `hideFromCapture`, `hideOverFullScreen`, `reduceMotion`, `remindQuestions`, `welcomeBack`, `journal`, `usage` | `true` or `false` |
 
 After changing the port, pick **Connect Agents** again so that your hooks use the new one. If the port is
 taken, the overlay still runs and the menu says that hooks are off.
@@ -321,7 +335,8 @@ To use your own characters, see [`assets/README.md`](assets/README.md).
 - `src/main/`: window, tray, hotkey, hook server and settings. `agent-hooks.ts` translates each agent's
   hooks, `hook-installer.ts` writes them, `settings-window.ts` and `dialogs.ts` talk to you, `packs.ts` keeps your own
   characters, `connections.ts` and `hook-test.ts` check the hooks,
-  `session-names.ts` tells sessions apart, `countdown.ts`, `reminders.ts`, `journal.ts` and `stats.ts` do what their names say
+  `session-names.ts` tells sessions apart, `attention.ts` knows who waits and what you missed, `presence.ts` whether you
+  are there, `countdown.ts`, `reminders.ts`, `journal.ts` and `stats.ts` do what their names say
 - `src/preload/`: the only bridges between the two sides, one for each window
 - `src/renderer/`: `scene.ts` (brings everything together), `agents.ts` (which session gets a desk), `desk.ts`
   (a bot and its desk), `whip.ts` (the whip and its curve), `stage.ts` (positions), `sprites.ts` (sprite sheets),
@@ -329,7 +344,7 @@ To use your own characters, see [`assets/README.md`](assets/README.md).
   `gif.ts` (the last seconds), `seasons.ts` (outfits), `temper.ts` (strikes), `particles.ts`, `audio.ts` (sounds),
   `voice.ts` (beep voices), `chatter.ts` (who speaks when), `font.ts`, `app.ts` (startup), `mouse.ts` and `settings*.ts` (the settings window)
 - `src/shared/`: `types.ts` (types and IPC channel names both sides use), `strings.ts` (every text, with its
-  translation) and `letters.ts` (what the pixel font can draw)
+  translation), `projects.ts` (colours and rules) and `letters.ts` (what the pixel font can draw)
 - `Casks/` and `packaging/`: written by `scripts/packages.mjs` after each release
 
 There are no runtime dependencies. All art, icons and sounds are generated in code.

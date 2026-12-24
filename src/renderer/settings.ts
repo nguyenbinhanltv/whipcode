@@ -1,16 +1,28 @@
 import { isSafeAccelerator } from '../shared/accelerator';
+import {
+  PROJECT_COLORS,
+  ruleFor,
+  type ProjectColor,
+  type ProjectMark,
+  type ProjectRule,
+} from '../shared/projects';
 import { say as translate, type Language, type Text } from '../shared/strings';
 import {
   AGENTS,
   MAX_DESKS,
+  NEWS,
+  SOUNDS,
   VOLUMES,
   WEAPONS,
   type Agent,
   type HookStatus,
+  type Hotkey,
+  type News,
   type Preferences,
   type SettingsApi,
   type SettingsPayload,
   type Size,
+  type Sound,
   type Volume,
   type Weapon,
 } from '../shared/types';
@@ -30,13 +42,18 @@ declare global {
 const api = window.settings;
 const form = document.getElementById('form') as HTMLElement;
 let now: SettingsPayload;
-let recording = false;
+let recording: Hotkey | null = null;
+/** Replacing the button that has the focus blurs it, which is not you leaving it. */
+let rendering = false;
 
 const say = (text: Text, ...values: (string | number)[]): string =>
   translate(now.language, text, ...values);
 
 const section = (title: Text, ...rows: (HTMLElement | null)[]): HTMLElement =>
   el('section', { id: `section-${title.toLowerCase()}` }, el('h2', {}, say(title)), card(...rows));
+
+const timeText = (time: number): string =>
+  new Date(time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 /** Scrolls to a section by its English title in small letters. */
 const show = (name: string): void =>
@@ -87,39 +104,47 @@ function acceleratorOf(event: KeyboardEvent): string | null {
   ].join('+');
 }
 
-function shortcutRow(): HTMLElement {
-  const { hotkey } = now.values;
-  const label = el('div', { className: 'label' }, say('Shortcut'));
-  if (recording) {
+function shortcutRow(name: Hotkey, title: Text, id: string, note?: Text): HTMLElement {
+  const hotkey = now.values[name];
+  const label = el('div', { className: 'label' }, say(title));
+  if (recording === name) {
     const keys = mac() ? 'Cmd, Ctrl, Option' : 'Ctrl, Alt, Win';
     label.append(el('small', {}, say('Use at least one of {0} with another key, or a function key.', keys)));
-  } else if (hotkey && !now.hotkeyActive) {
+  } else if (hotkey && !now.hotkeysActive[name]) {
     const text = say('Another app uses this shortcut, or it is not allowed.');
     label.append(el('small', { className: 'warning' }, text));
+  } else if (note) {
+    label.append(el('small', {}, say(note)));
   }
-  const stop = (): void => {
-    recording = false;
+  const toggle = (): void => {
+    recording = recording === name ? null : name;
     render();
   };
   const record = el(
     'button',
-    { type: 'button', id: 'record', onclick: () => ((recording = !recording), render()) },
-    say(recording ? 'Press the keys' : 'Record...'),
+    { type: 'button', id: `record${id}`, onclick: toggle },
+    say(recording === name ? 'Press the keys' : 'Record...'),
   );
   record.addEventListener('keydown', (event) => {
-    if (!recording) return;
+    if (recording !== name) return;
     event.preventDefault();
-    if (event.code === 'Escape') return stop();
+    if (event.code === 'Escape') return toggle();
     const accelerator = acceleratorOf(event);
     // Keep waiting while it would take over a key that people type with.
     if (accelerator === null || !isSafeAccelerator(accelerator)) return;
-    recording = false;
-    api.change({ hotkey: accelerator });
+    recording = null;
+    api.change({ [name]: accelerator });
   });
-  record.addEventListener('blur', () => recording && stop());
+  record.addEventListener('blur', () => {
+    if (!rendering && recording === name) toggle();
+  });
+  const clear = (): void => {
+    recording = null;
+    api.change({ [name]: '' });
+  };
   const remove = el(
     'button',
-    { type: 'button', id: 'no-shortcut', onclick: () => api.change({ hotkey: '' }) },
+    { type: 'button', id: `no-shortcut${id}`, onclick: clear },
     say('Remove'),
   );
   return el(
@@ -220,7 +245,7 @@ function connectionNote(agent: Agent): HTMLElement {
   if (test === 'lost') return warning('The test did not arrive. Something on this computer stops the hooks.');
   if (test === 'arrived') return note('The test has arrived. Watch the new bot.');
   if (heard !== null) {
-    const time = new Date(heard).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const time = timeText(heard);
     return note('Last news at {0}', time);
   }
   return agent === 'codex'
@@ -277,7 +302,7 @@ function countdownRow(): HTMLElement {
   const { deadline } = now;
   const label = el('label', { htmlFor: 'countdown' }, say('Deadline'));
   if (deadline !== null) {
-    const time = new Date(deadline).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const time = timeText(deadline);
     const stop = { type: 'button', id: 'countdown', onclick: () => api.countDown(null) } as const;
     label.append(el('small', {}, say('Ends at {0}', time)));
     return el('div', { className: 'row' }, label, el('button', stop, say('Stop the Clock')));
@@ -292,6 +317,105 @@ function countdownRow(): HTMLElement {
     say('minutes'),
     el('button', { type: 'button', id: 'start-countdown', onclick: start }, say('Start')),
   );
+}
+
+const NEWS_TITLES: Record<News, Text> = {
+  question: 'Someone needs you',
+  done: 'A turn is done',
+  error: 'Something failed',
+};
+const SOUND_NAMES: Record<Sound, Text> = {
+  doorbell: 'Doorbell',
+  chime: 'Chime',
+  low: 'Low Notes',
+  harp: 'Harp',
+  knock: 'Knock',
+  bird: 'Bird',
+  none: 'No Sound',
+};
+
+/** Plays the sound that was picked, so that nobody has to wait for the next failure to hear it. */
+function newsRow(news: News): HTMLElement {
+  const { sounds } = now.values;
+  const options = SOUNDS.map((sound) => [sound, say(SOUND_NAMES[sound])] as const);
+  const list = select(options, sounds[news], (sound) => {
+    api.change({ sounds: { ...sounds, [news]: sound } });
+    api.hearSound(sound);
+  });
+  return row(`sound-${news}`, NEWS_TITLES[news], list);
+}
+
+function snoozeRow(): HTMLElement {
+  const { quietUntil } = now;
+  const button = el(
+    'button',
+    { type: 'button', onclick: () => api.act('toggleSnooze') },
+    say(quietUntil === null ? 'Start' : 'End Now'),
+  );
+  const result = row('snooze', 'Quiet for an Hour', button);
+  const note =
+    quietUntil === null
+      ? say('No sounds and no notifications.')
+      : say('It is quiet till {0}.', timeText(quietUntil));
+  result.firstElementChild?.append(el('small', {}, note));
+  return result;
+}
+
+// -- Projects -------------------------------------------------------------------
+
+const COLOR_NAMES: Record<ProjectColor, Text> = {
+  red: 'Red',
+  yellow: 'Yellow',
+  green: 'Green',
+  teal: 'Teal',
+  blue: 'Blue',
+  purple: 'Purple',
+  pink: 'Pink',
+};
+const MARK_NAMES: Record<ProjectMark, Text> = {
+  pinned: 'Always at a desk',
+  muted: 'Muted',
+  hidden: 'Hidden',
+};
+const entriesOf = <K extends string, V>(record: Record<K, V>): [K, V][] =>
+  Object.entries(record) as [K, V][];
+
+function projectRow(project: string): HTMLElement {
+  const { projects } = now.values;
+  const { mark, color } = ruleFor(projects, project);
+  const change = (rule: { [K in keyof ProjectRule]: ProjectRule[K] | undefined }): void =>
+    api.change({ projects: { ...projects, [project]: rule as ProjectRule } });
+  const colors = select<ProjectColor | 'none'>(
+    [['none', say('No colour')], ...entriesOf(COLOR_NAMES).map(([key, text]) => [key, say(text)] as const)],
+    color ?? 'none',
+    (next) => change({ mark, color: next === 'none' ? undefined : next }),
+  );
+  const marks = select<ProjectMark | 'none'>(
+    [['none', say('As usual')], ...entriesOf(MARK_NAMES).map(([key, text]) => [key, say(text)] as const)],
+    mark ?? 'none',
+    (next) => change({ color, mark: next === 'none' ? undefined : next }),
+  );
+  colors.id = `color-${project}`;
+  colors.ariaLabel = say('Colour of {0}', project);
+  marks.id = `mark-${project}`;
+  marks.ariaLabel = say('Rule for {0}', project);
+  const dot = el('i', { className: 'dot' });
+  dot.style.background = color ? PROJECT_COLORS[color] : 'transparent';
+  return el('div', { className: 'row' }, dot, el('div', { className: 'label' }, project), colors, marks);
+}
+
+function projectRows(): HTMLElement[] {
+  if (now.knownProjects.length > 0) return now.knownProjects.map(projectRow);
+  const note = say('Projects appear here after their first session.');
+  return [el('div', { className: 'row' }, el('div', { className: 'label' }, el('small', {}, note)))];
+}
+
+function notifyRow(): HTMLElement {
+  const input = el('input', { type: 'number', min: '0', max: '240', value: String(now.values.notifyAfter) });
+  input.addEventListener('change', () => api.change({ notifyAfter: Number(input.value) }));
+  const result = row('notify', 'Notify me when a turn took', input);
+  result.append(say('minutes (0 for never)'));
+  return result;
 }
 
 function silenceRow(): HTMLElement {
@@ -318,6 +442,7 @@ function render(): void {
   document.documentElement.lang = now.language;
   document.title = say('Claude Whipper Settings');
   const focused = document.activeElement?.id;
+  rendering = true;
   form.replaceChildren(
     section(
       'General',
@@ -337,7 +462,13 @@ function render(): void {
       now.openAtLogin === null
         ? null
         : row('login', 'Open at Login', checkbox(now.openAtLogin, () => api.act('toggleOpenAtLogin'))),
-      shortcutRow(),
+      shortcutRow('hotkey', 'Shortcut', ''),
+      shortcutRow(
+        'jumpHotkey',
+        'Shortcut to who waits longest',
+        '-jump',
+        'Opens the app of that session, or shows the overlay.',
+      ),
       countdownRow(),
     ),
     section(
@@ -388,11 +519,20 @@ function render(): void {
           api.change({ volume }),
         ),
       ),
+      ...NEWS.map(newsRow),
       toggle('voice', 'Beep Voices'),
       toggle('typing', 'Typing Sound'),
       quietRow(),
+      snoozeRow(),
     ),
-    section('Reminders', toggle('remindQuestions', 'Remind me of open questions'), silenceRow()),
+    section(
+      'Reminders',
+      toggle('remindQuestions', 'Remind me of open questions'),
+      silenceRow(),
+      notifyRow(),
+      toggle('welcomeBack', 'Tell me what I missed when I come back'),
+    ),
+    section('Projects', ...projectRows()),
     section(
       'Journal',
       toggle('journal', 'Keep a journal of time per project', 'It stays on this computer.'),
@@ -404,6 +544,7 @@ function render(): void {
       el('button', { type: 'button', id: 'file', onclick: () => api.act('openFile') }, say('Open Settings File')),
     ),
   );
+  rendering = false;
   if (focused) document.getElementById(focused)?.focus();
   drawPreviews();
   drawCharacter();

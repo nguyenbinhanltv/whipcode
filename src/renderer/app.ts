@@ -143,6 +143,7 @@ async function start(): Promise<void> {
     scene.deskLimit = current.desks;
     scene.calm = current.reduceMotion || stillness.matches;
     scene.silenceAfter = current.silenceAfter;
+    scene.projects = current.projects;
   };
   showLess();
   stillness.addEventListener('change', showLess);
@@ -202,6 +203,15 @@ async function start(): Promise<void> {
     scene.remind(event);
     wake();
   });
+  api.onBanner((banner) => {
+    scene.announce(banner);
+    wake();
+  });
+  api.onMark((agent, session, mark) => {
+    scene.mark({ agent, session }, mark);
+    wake();
+  });
+  api.onSound((sound) => sfx.tune(sound));
   api.onAchievement((title) => {
     scene.celebrate(title);
     wake();

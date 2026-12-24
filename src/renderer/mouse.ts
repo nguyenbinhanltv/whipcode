@@ -1,6 +1,5 @@
 import { MARKS, SCENE_HEIGHT, type Mark } from '../shared/types';
 import { say, type Language, type Text } from '../shared/strings';
-import { BOT_COLORS } from './bot-art';
 import { byId, canvas } from './page';
 import type { Scene, SessionRow } from './scene';
 
@@ -132,7 +131,7 @@ export function wireMouse(
       const item = document.createElement('li');
       item.classList.toggle('open', row.canOpen);
       const dot = document.createElement('i');
-      dot.style.background = BOT_COLORS[row.agent].light;
+      dot.style.background = row.color;
       const text = document.createElement('span');
       text.textContent = `${row.name}: ${row.text}`;
       if (row.canOpen) text.title = say(scene.language, 'Click to open its app');

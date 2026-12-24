@@ -1,5 +1,5 @@
 /** Every sound is synthesised on the fly; the app ships no audio files. */
-import type { Worker, OverlaySettings, Volume, Weapon } from '../shared/types';
+import type { News, OverlaySettings, Sound, Volume, Weapon, Worker } from '../shared/types';
 import {
   VOICES,
   phraseSeconds,
@@ -243,17 +243,57 @@ const YELP_GAP_MS = 350;
 const DEV_SIDE = -0.75;
 const BOT_SIDE = 0.75;
 
+/** Seconds from the start, frequency and loudness of each note. */
+type Notes = readonly (readonly [at: number, frequency: number, peak: number])[];
+
+const TUNES: Record<Exclude<Sound, 'none'>, Notes> = {
+  // Two falling door-bell notes, twice.
+  doorbell: [
+    [0, 1175, 0.22],
+    [0.11, 880, 0.22],
+    [0.28, 1175, 0.22],
+    [0.39, 880, 0.22],
+  ],
+  chime: [
+    [0, 660, 0.16],
+    [0.1, 990, 0.14],
+  ],
+  low: [
+    [0, 220, 0.22],
+    [0.12, 165, 0.22],
+  ],
+  harp: [
+    [0, 523, 0.15],
+    [0.06, 659, 0.15],
+    [0.12, 784, 0.15],
+    [0.18, 1047, 0.17],
+  ],
+  knock: [
+    [0, 190, 0.5],
+    [0.15, 180, 0.5],
+    [0.3, 190, 0.5],
+  ],
+  bird: [
+    [0, 2093, 0.09],
+    [0.07, 2637, 0.1],
+    [0.2, 2349, 0.09],
+    [0.27, 2794, 0.1],
+  ],
+};
+
 export class Sfx {
   private settings: OverlaySettings = {
     muted: true,
     quiet: false,
     volume: 'medium',
+    sounds: { question: 'doorbell', done: 'chime', error: 'low' },
     voice: false,
     typing: false,
     weapon: 'whip',
     reduceMotion: false,
     silenceAfter: 0,
     desks: 1,
+    projects: {},
     language: 'en',
     character: 'dev',
     hair: 'messy',
@@ -311,13 +351,18 @@ export class Sfx {
     });
   }
 
-  /** Someone needs you: two falling door-bell notes, twice. */
-  ask(): void {
-    if (this.tooSoon('ask', CHIME_GAP_MS)) return;
+  /** Someone needs you, a turn is over, or something failed. `softly` plays the first note only. */
+  news(news: News, softly = false): void {
+    if (this.tooSoon(news, CHIME_GAP_MS)) return;
+    this.tune(this.settings.sounds[news], softly);
+  }
+
+  tune(sound: Sound, softly = false): void {
+    if (sound === 'none') return;
+    const notes = softly ? TUNES[sound].slice(0, 1) : TUNES[sound];
     this.play((ctx, out) => {
-      for (const at of [0.02, 0.3]) {
-        scheduleTap(ctx, out, ctx.currentTime + at, 1175, 0.22);
-        scheduleTap(ctx, out, ctx.currentTime + at + 0.11, 880, 0.22);
+      for (const [at, frequency, peak] of notes) {
+        scheduleTap(ctx, out, ctx.currentTime + 0.02 + at, frequency, softly ? peak * 0.75 : peak);
       }
     });
   }
@@ -340,28 +385,6 @@ export class Sfx {
           scheduleTap(ctx, out, at, 1976, 0.24);
         }
       }
-    });
-  }
-
-  done(): void {
-    if (this.tooSoon('done', CHIME_GAP_MS)) return;
-    this.play((ctx, out) => {
-      scheduleTap(ctx, out, ctx.currentTime + 0.02, 660, 0.16);
-      scheduleTap(ctx, out, ctx.currentTime + 0.12, 990, 0.14);
-    });
-  }
-
-  /** The turn is over, but something still cooks: one soft note. */
-  simmer(): void {
-    if (this.tooSoon('done', CHIME_GAP_MS)) return;
-    this.play((ctx, out) => scheduleTap(ctx, out, ctx.currentTime + 0.02, 660, 0.12));
-  }
-
-  error(): void {
-    if (this.tooSoon('error', CHIME_GAP_MS)) return;
-    this.play((ctx, out) => {
-      scheduleTap(ctx, out, ctx.currentTime + 0.02, 220, 0.22);
-      scheduleTap(ctx, out, ctx.currentTime + 0.14, 165, 0.22);
     });
   }
 

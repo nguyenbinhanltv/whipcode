@@ -2,6 +2,28 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.8.0] - 2026-12-24
+
+### Added
+
+- The number of sessions that need you next to the icon in the menu bar, or on the tray icon on Windows, and a list of
+  them in the menu
+- A shortcut to the session that has waited longest. Record it in the settings
+- A notification when a turn took 5 minutes or more. You can change the time
+- A sign that says what you missed while you were away
+- **Quiet for an Hour** in the menu
+- Rules for projects: a colour, always at a desk, muted or hidden
+- Six sounds to choose from for questions, finished turns and errors
+
+### Changed
+
+- Turns of a few seconds get a small celebration
+- A server that has been running in the background since an earlier turn no longer keeps the bot from celebrating
+
+### Fixed
+
+- Recording a shortcut in the settings stopped at once when the window had the focus
+
 ## [0.7.0] - 2026-12-24
 
 ### Added
@@ -128,6 +150,7 @@ Not published as a release.
 - A local hook server that follows Claude Code, Codex, Grok Build and Antigravity, with one state per session
 - Generated sounds and beep voices
 
+[0.8.0]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.8.0
 [0.7.0]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.7.0
 [0.6.0]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.6.0
 [0.5.0]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.5.0

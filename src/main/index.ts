@@ -4,6 +4,7 @@ import {
   Notification,
   app,
   ipcMain,
+  powerMonitor,
   shell,
   type IpcMainEvent,
 } from 'electron';
@@ -12,8 +13,11 @@ import {
   IPC,
   MARKS,
   SETTINGS_ACTIONS,
+  SOUNDS,
   WORKERS,
   type Agent,
+  type Banner,
+  type Hotkey,
   type InitPayload,
   type Mark,
   type PackFile,
@@ -24,17 +28,20 @@ import {
   type SpriteSources,
   type Usage,
 } from '../shared/types';
-import { say as translate, sayLabel, type Language } from '../shared/strings';
-import { Countdown } from './countdown';
+import { ruleFor, type ProjectMark } from '../shared/projects';
+import { roughTime, say as translate, sayLabel, timeOfDay, type Language } from '../shared/strings';
+import { Attention, needsYou } from './attention';
 import { Connections } from './connections';
+import { Countdown } from './countdown';
 import { checkForUpdates, connectAgent, removePack, saveReplay, type Say } from './dialogs';
 import { HookInstaller, TARGETS } from './hook-installer';
 import { startHookServer, type HookServer } from './hook-server';
 import { TEST_SESSION } from './hook-test';
 import { HostApps } from './host-apps';
 import { Journal } from './journal';
-import { registerWhipHotkey, unregisterHotkeys } from './hotkey';
+import { registerHotkey, unregisterHotkeys } from './hotkey';
 import { Packs } from './packs';
+import { Presence } from './presence';
 import { isQuiet } from './quiet-hours';
 import { RecentMap } from './recent';
 import { Reminders, isQuestion, type ReminderKind } from './reminders';
@@ -54,6 +61,9 @@ const MIN_WHIP_INTERVAL_MS = 80;
 const CLOCK_MS = 20_000;
 /** How long the bot of a connection test stays after it has cheered. */
 const TEST_LINGERS_MS = 6000;
+/** How often to look whether you are at the computer. */
+const PRESENCE_MS = 5000;
+const SNOOZE_MS = 60 * 60_000;
 
 const toUrl = (png: Buffer): string => `data:image/png;base64,${png.toString('base64')}`;
 
@@ -76,10 +86,6 @@ function loadSheets(packs: Packs, pack: string): SpriteSources {
   ) as SpriteSources;
 }
 
-/** A question, or a problem that keeps the session from going on. */
-const needsYou = (event: OverlayEvent): boolean =>
-  isQuestion(event) || (event.problem !== undefined && event.problem !== 'blocked');
-
 async function main(): Promise<void> {
   await app.whenReady();
   if (process.platform === 'darwin') {
@@ -98,7 +104,10 @@ async function main(): Promise<void> {
   const usages = new RecentMap<Usage>();
   let hookServer: HookServer | null = null;
   let lastWhip = 0;
-  let quiet = isQuiet(store.get('quietHours'));
+  /** Until when you want an hour of silence. */
+  let snoozedUntil: number | null = null;
+  const silentNow = (): boolean => snoozedUntil !== null || isQuiet(store.get('quietHours'));
+  let quiet = silentNow();
 
   const send = (channel: string, payload: unknown): void => {
     if (!win.isDestroyed()) win.webContents.send(channel, payload);
@@ -110,7 +119,10 @@ async function main(): Promise<void> {
   let hookStatus = (): string => say('Hooks: starting...');
 
   const hosts = new HostApps();
-  const marks = new RecentMap<Mark>();
+  /** What you want from single sessions. Null is a decision too, against the rule of the project. */
+  const marks = new RecentMap<Mark | null>();
+  /** The latest news of every open session and subagent. */
+  const sessions = new RecentMap<OverlayEvent>();
   const names = new SessionNames();
   const connections = new Connections(installer, () => settingsWindow.refresh());
   let portTaken: number | null = null;
@@ -118,26 +130,56 @@ async function main(): Promise<void> {
     store.get('journal'),
   );
 
-  /** Tells you what a session needs while the overlay is hidden and cannot. */
-  const notify = (event: OverlayEvent, kind: ReminderKind = 'question'): void => {
-    if (!Notification.isSupported()) return;
-    const { agent, name, label } = event;
-    const project = event.nick ?? event.project;
-    const who = agent === 'other' ? (name ?? agent) : TARGETS[agent].name;
-    const news =
-      kind === 'silence'
-        ? say('No news for {0} minutes. Something may be stuck.', store.get('silenceAfter'))
-        : sayLabel(language(), label ?? 'Need input!');
-    const notification = new Notification({
-      title: say(kind === 'silence' ? '{0} has gone quiet' : '{0} needs you', who),
-      body: project ? `${project}: ${news}` : news,
-      silent: store.get('muted') || quiet,
-    });
-    notification.on('click', () => {
-      if (!hosts.show(event)) overlay.show();
-    });
+  /** What you want from the session of an event, or from its project. */
+  const markOf = ({ agent, session, project }: OverlayEvent): ProjectMark | null => {
+    const own = marks.get(`${agent}/${session.split('/')[0]}`);
+    return own === undefined ? (ruleFor(store.get('projects'), project).mark ?? null) : own;
+  };
+  const attention = new Attention((event) => {
+    const mark = markOf(event);
+    return mark === 'muted' || mark === 'hidden';
+  });
+
+  const whoIs = ({ agent, name }: OverlayEvent): string =>
+    agent === 'other' ? (name ?? agent) : TARGETS[agent].name;
+  const inform = (title: string, body: string, onClick = (): void => overlay.show()): void => {
+    // An hour of silence is meant for these as well.
+    if (!Notification.isSupported() || snoozedUntil !== null) return;
+    const notification = new Notification({ title, body, silent: store.get('muted') || quiet });
+    notification.on('click', onClick);
     notification.on('failed', (_event, error) => console.warn('[notify]', error));
     notification.show();
+  };
+  /** Brings the app of a session to the front, or at least the overlay. */
+  const goTo = (event: OverlayEvent): void => {
+    if (hosts.show(event)) return;
+    overlay.show();
+    send(IPC.reminder, event);
+  };
+  const informAbout = (event: OverlayEvent, title: string, news: string): void => {
+    const project = event.nick ?? event.project;
+    inform(title, project ? `${project}: ${news}` : news, () => {
+      if (!hosts.show(event)) overlay.show();
+    });
+  };
+  /** Tells you what a session needs while the overlay is hidden and cannot. */
+  const notify = (event: OverlayEvent, kind: ReminderKind = 'question'): void => {
+    const silence = say('No news for {0} minutes. Something may be stuck.', store.get('silenceAfter'));
+    if (kind === 'silence') informAbout(event, say('{0} has gone quiet', whoIs(event)), silence);
+    else {
+      const news = sayLabel(language(), event.label ?? 'Need input!');
+      informAbout(event, say('{0} needs you', whoIs(event)), news);
+    }
+  };
+  /** Shows a sign in the overlay, or a notification while it is hidden. */
+  const announce = (head: string, title: string, text: string): void => {
+    if (overlay.visible) send(IPC.banner, { head, text } satisfies Banner);
+    else inform(title, text);
+  };
+  const jump = (): void => {
+    const [first] = attention.waiting;
+    if (first) return goTo(first.event);
+    announce('ALL CLEAR!', say('All clear!'), say('Nobody is waiting for you.'));
   };
   const reminders = new Reminders(
     (event, kind) => {
@@ -157,13 +199,8 @@ async function main(): Promise<void> {
       refreshTray();
     },
     () => {
-      if (overlay.visible) return send(IPC.alarm, null);
-      if (!Notification.isSupported()) return;
-      new Notification({
-        title: say('Time is up!'),
-        body: say('{0} minutes are over.', countdown.minutes),
-        silent: store.get('muted') || quiet,
-      }).show();
+      if (overlay.visible) send(IPC.alarm, null);
+      else inform(say('Time is up!'), say('{0} minutes are over.', countdown.minutes));
     },
   );
   const countDown = (minutes: unknown): void => {
@@ -171,12 +208,24 @@ async function main(): Promise<void> {
     else countdown.stop();
   };
 
-  const broadcast = (event: OverlayEvent): void => {
+  let shownWaiting = '';
+  /** Keeps the number in the menu bar up to date. */
+  const showWaiting = (): void => {
+    const waiting = JSON.stringify(attention.waiting.map(({ event, since }) => [event, since]));
+    if (waiting !== shownWaiting) refreshTray();
+    shownWaiting = waiting;
+  };
+
+  const broadcast = (news: OverlayEvent): void => {
+    const took = news.session === TEST_SESSION ? null : attention.hear(news);
+    const event = took === null ? news : { ...news, took };
     // A whip is momentary, so it never replaces the state a reload should restore.
     if (event.state !== 'whip') {
       const key = `${event.agent}/${event.session}`;
       const lasting = event.state === 'working' || isQuestion(event) || event.background;
-      if (lasting || needsYou(event)) lastEvents.set(key, event);
+      // After the cheer, only what still runs in the background is left.
+      if (lasting && event.state === 'done') lastEvents.set(key, { ...event, state: 'idle' });
+      else if (lasting || needsYou(event)) lastEvents.set(key, event);
       // After a failed tool, the session goes on with whatever it was doing.
       else if (event.state !== 'error' || event.turnOver) lastEvents.delete(key);
     }
@@ -185,10 +234,16 @@ async function main(): Promise<void> {
     reminders.hear(event);
     journal.hear(event);
     if (needsYou(event) && event.mark !== 'muted' && !overlay.visible) notify(event);
+    const long = store.get('notifyAfter') * 60;
+    if (took !== null && long > 0 && took >= long && event.mark !== 'muted') {
+      const news = say('Done in {0}!', roughTime(language(), took));
+      informAbout(event, say('{0} is done', whoIs(event)), news);
+    }
     if (event.state === 'done') {
       stats.finish(event.agent);
       refreshTray();
     }
+    showWaiting();
   };
 
   /** A whip the user asked for, so it also brings a hidden overlay back. */
@@ -204,12 +259,14 @@ async function main(): Promise<void> {
     muted: store.get('muted'),
     quiet,
     volume: store.get('volume'),
+    sounds: store.get('sounds'),
     voice: store.get('voice'),
     typing: store.get('typing'),
     weapon: store.get('weapon'),
     reduceMotion: store.get('reduceMotion'),
     silenceAfter: store.get('silenceAfter'),
     desks: store.get('desks'),
+    projects: store.get('projects'),
     language: language(),
     character: store.get('character'),
     hair: store.get('hair'),
@@ -219,8 +276,9 @@ async function main(): Promise<void> {
   });
   const change = (changes: Partial<StoreData>): void => {
     store.update(changes);
-    if ('quietHours' in changes) quiet = isQuiet(store.get('quietHours'));
-    if ('hotkey' in changes) hotkeyActive = registerWhipHotkey(store.get('hotkey'), whip);
+    if ('quietHours' in changes) quiet = silentNow();
+    if ('hotkey' in changes || 'jumpHotkey' in changes) registerHotkeys();
+    if ('projects' in changes) applyRules();
     if ('alwaysOnTop' in changes) overlay.applyAlwaysOnTop();
     if ('hideOverFullScreen' in changes) overlay.applySpaces();
     if ('opacity' in changes || 'hideFromCapture' in changes) overlay.applyLook();
@@ -230,6 +288,33 @@ async function main(): Promise<void> {
     refreshTray();
     // The status line is part of the hooks, so they have to be written again.
     if ('usage' in changes && installer.status('claude') === 'outdated') connect('claude');
+  };
+
+  const snooze = (on: boolean): void => {
+    snoozedUntil = on ? Date.now() + SNOOZE_MS : null;
+    quiet = silentNow();
+    send(IPC.settings, settings());
+    refreshTray();
+  };
+  /** Sessions on screen follow a new rule at once, also those that rest. */
+  const applyRules = (): void => {
+    for (const [key, seen] of [...sessions]) {
+      const { agent, session } = seen;
+      const mark = markOf(seen);
+      if (mark === 'hidden') {
+        sessions.delete(key);
+        broadcast({ agent, session, state: 'idle', gone: true });
+        continue;
+      }
+      if (!session.includes('/')) send(IPC.mark, [agent, session, mark]);
+      const last = lastEvents.get(key);
+      if (!last || (last.mark ?? null) === mark) continue;
+      const { mark: _, ...rest } = last;
+      const next = mark ? { ...rest, mark } : rest;
+      lastEvents.set(key, next);
+      reminders.hear(next);
+    }
+    showWaiting();
   };
 
   // An unpackaged copy would register the bare Electron binary.
@@ -247,7 +332,9 @@ async function main(): Promise<void> {
       language: language(),
       platform: process.platform,
       version: app.getVersion(),
-      hotkeyActive,
+      hotkeysActive,
+      quietUntil: snoozedUntil,
+      knownProjects: knownProjects(),
       openAtLogin: openAtLogin(),
       hooks: connections.all,
       portTaken,
@@ -257,7 +344,16 @@ async function main(): Promise<void> {
     }),
   );
 
+  /** Projects of the last weeks, of open sessions, and those with a rule. */
+  const knownProjects = (): string[] => {
+    const open = [...lastEvents.values()].flatMap(({ project }) => project ?? []);
+    const all = new Set([...journal.projects, ...open, ...Object.keys(store.get('projects'))]);
+    return [...all].sort((a, b) => a.localeCompare(b));
+  };
+
   const tray = new AppTray({
+    goTo,
+    snooze,
     toggleVisible: () => (overlay.visible ? overlay.hide() : overlay.show()),
     whip,
     change,
@@ -277,7 +373,12 @@ async function main(): Promise<void> {
     checkForUpdates: () => void checkForUpdates(say),
     quit: () => app.quit(),
   });
-  let hotkeyActive = registerWhipHotkey(store.get('hotkey'), whip);
+  const hotkeysActive: Record<Hotkey, boolean> = { hotkey: false, jumpHotkey: false };
+  function registerHotkeys(): void {
+    hotkeysActive.hotkey = registerHotkey('hotkey', store.get('hotkey'), whip);
+    hotkeysActive.jumpHotkey = registerHotkey('jumpHotkey', store.get('jumpHotkey'), jump);
+  }
+  registerHotkeys();
 
   function refreshTray(): void {
     settingsWindow.refresh();
@@ -286,8 +387,14 @@ async function main(): Promise<void> {
       visible: overlay.visible,
       settings: store.all,
       quiet,
+      snoozedUntil,
+      waiting: attention.waiting.map(({ event, since }) => ({
+        event,
+        text: `${event.nick ?? event.project ?? whoIs(event)}: ${sayLabel(language(), event.label ?? 'Need input!')}`,
+        since: timeOfDay(since),
+      })),
       hookStatus: hookStatus(),
-      hotkeyActive,
+      hotkeyActive: hotkeysActive.hotkey,
       hooks: Object.fromEntries(
         AGENTS.map((agent) => [agent, installer.status(agent)]),
       ) as Record<Agent, ReturnType<HookInstaller['status']>>,
@@ -306,7 +413,10 @@ async function main(): Promise<void> {
   let shownQuiet = quiet;
   let shownJournal = '';
   const clock = setInterval(() => {
-    const now = isQuiet(store.get('quietHours'));
+    if (snoozedUntil !== null && Date.now() >= snoozedUntil) snooze(false);
+    // An old question stops counting without any news.
+    showWaiting();
+    const now = silentNow();
     if (now !== quiet) {
       quiet = now;
       send(IPC.settings, settings());
@@ -317,6 +427,18 @@ async function main(): Promise<void> {
     shownQuiet = now;
     shownJournal = written;
   }, CLOCK_MS);
+
+  const presence = new Presence(
+    () => powerMonitor.getSystemIdleTime(),
+    (left) => {
+      const text = store.get('welcomeBack') ? attention.missed(left, say, language()) : null;
+      if (text) announce('WELCOME BACK!', say('While you were away'), text);
+    },
+  );
+  const watch = setInterval(() => presence.check(), PRESENCE_MS);
+  powerMonitor.on('lock-screen', () => presence.leave(true));
+  powerMonitor.on('unlock-screen', () => presence.unlock());
+  powerMonitor.on('suspend', () => presence.leave(false));
 
   ipcMain.handle(
     IPC.init,
@@ -358,8 +480,7 @@ async function main(): Promise<void> {
       if (!WORKERS.includes(agent as Worker) || typeof session !== 'string') return;
       const key = `${agent as Worker}/${session}`;
       const mark = MARKS.find((one) => one === wanted);
-      if (mark) marks.set(key, mark);
-      else marks.delete(key);
+      marks.set(key, mark ?? null);
       // So that a reload, and a reminder that is already due, know about it.
       for (const [other, event] of [...lastEvents]) {
         if (other !== key && !other.startsWith(`${key}/`)) continue;
@@ -368,6 +489,7 @@ async function main(): Promise<void> {
         lastEvents.set(other, next);
         reminders.hear(next);
       }
+      showWaiting();
     },
   );
   ipcMain.on(IPC.hide, () => overlay.hide());
@@ -392,6 +514,9 @@ async function main(): Promise<void> {
       setTimeout(() => broadcast(over), TEST_LINGERS_MS);
     });
   });
+  ipcMain.on(IPC.settingsHearSound, (event, sound: unknown) => {
+    if (fromSettings(event) && SOUNDS.some((one) => one === sound)) send(IPC.sound, sound);
+  });
   ipcMain.on(IPC.settingsCountDown, (event, minutes: unknown) => {
     if (fromSettings(event)) countDown(minutes);
   });
@@ -412,6 +537,7 @@ async function main(): Promise<void> {
     const action = SETTINGS_ACTIONS.find((one) => one === wanted);
     if (!fromSettings(event) || !action) return;
     if (action === 'whip') whip();
+    else if (action === 'toggleSnooze') snooze(snoozedUntil === null);
     else if (action === 'openFile') void shell.openPath(store.path);
     else toggleOpenAtLogin();
   });
@@ -430,6 +556,7 @@ async function main(): Promise<void> {
   app.on('will-quit', () => {
     unregisterHotkeys();
     clearInterval(clock);
+    clearInterval(watch);
     countdown.stop();
     if (trayTimer) clearTimeout(trayTimer);
     reminders.clear();
@@ -443,12 +570,16 @@ async function main(): Promise<void> {
     hookServer = await startHookServer(port, (event, hostApp) => {
       if (connections.hear(event)) return broadcast(event);
       if (process.platform === 'darwin') hosts.remember(event, hostApp);
+      const mark = markOf(event);
+      if (mark === 'hidden') return;
       const nick = names.nick(event);
       // A mark on a session holds for its subagents as well.
       const key = `${event.agent}/${event.session.split('/')[0]}`;
-      const mark = marks.get(key);
+      const own = marks.get(key);
+      if (event.gone) sessions.delete(`${event.agent}/${event.session}`);
+      else sessions.set(`${event.agent}/${event.session}`, event);
       if (event.gone) marks.delete(key);
-      else if (mark) marks.set(key, mark);
+      else if (own !== undefined) marks.set(key, own);
       broadcast({
         ...event,
         ...(nick ? { nick } : {}),

@@ -262,3 +262,14 @@ test('closing a session does not cut its celebration short', () => {
   wait(6);
   assert.equal(view(board), 'claude:idle');
 });
+
+test('after the cheer, a server in the background still shows', () => {
+  const { board, wait } = setup();
+  board.report({ ...claude('a'), background: 1, took: 90 }, 'done', null);
+  assert.equal(board.current.took, 90);
+  wait(6);
+  assert.equal(view(board), 'claude:idle');
+  assert.equal(board.current.background, 1);
+  board.report(claude('a'), 'working', null);
+  assert.equal(board.current.background, 0);
+});

@@ -200,6 +200,7 @@ export class AgentBoard {
       slot.activity = activity ?? null;
       slot.problem = problem ?? null;
       slot.background = event.background ?? 0;
+      slot.took = event.took ?? slot.took;
       slot.heard = now;
     }
     if (event.gone && slot === owner) owner.mark = null;
@@ -235,7 +236,11 @@ export class AgentBoard {
   /** Lets passing states pass. */
   private age(slot: Slot): void {
     const age = this.since(slot.since);
-    if (slot.state === 'done' && age > DONE_FOR) this.set(slot, 'idle', null);
+    if (slot.state === 'done' && age > DONE_FOR) {
+      const { background } = slot;
+      this.set(slot, 'idle', null);
+      slot.background = background;
+    }
     else if (slot.state === 'error' && age > ERROR_FOR) this.settle(slot);
     else if (slot.state === 'working' && this.since(slot.heard) > WORKING_STALE_AFTER) {
       this.set(slot, 'idle', null);

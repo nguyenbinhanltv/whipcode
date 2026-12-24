@@ -312,6 +312,21 @@ test('commands that go on in the background are neither a cheer nor a question',
   assert.equal(send('Stop', 95_000, { background_tasks: [] })?.state, 'done');
 });
 
+test('a server that has been running since an earlier turn does not hold up the cheer', () => {
+  const hooks = new AgentHooks();
+  const stop = (...ids: string[]): string => {
+    const background_tasks = ids.map((id) => ({ id, type: 'shell', status: 'running' }));
+    const body = JSON.stringify({ hook_event_name: 'Stop', session_id: 's', background_tasks });
+    const [event] = hooks.read('claude', undefined, body);
+    return `${event?.state} ${event?.background ?? 0}`;
+  };
+  assert.equal(stop('server'), 'idle 1');
+  assert.equal(stop('server'), 'done 1');
+  assert.equal(stop('server', 'build'), 'idle 2');
+  assert.equal(stop('server'), 'done 1');
+  assert.equal(stop(), 'done 0');
+});
+
 test('subagents and finished tasks do not count as background commands', () => {
   const stop = (...background_tasks: object[]): string | null =>
     show('claude', { hook_event_name: 'Stop', session_id: 's', background_tasks });

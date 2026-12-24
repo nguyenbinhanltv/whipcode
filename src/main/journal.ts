@@ -128,6 +128,11 @@ export class Journal {
     ].filter(({ lines }) => lines.length > 0);
   }
 
+  /** Every project of the last weeks. */
+  get projects(): string[] {
+    return [...new Set(Object.values(this.days).flatMap((day) => Object.keys(day)))];
+  }
+
   clear(): void {
     this.days = {};
     for (const session of this.sessions.values()) session.booked = this.now();

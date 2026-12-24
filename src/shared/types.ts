@@ -1,3 +1,4 @@
+import type { ProjectRules } from './projects';
 import type { Language, Text } from './strings';
 
 /** The contract shared by the main process, the preload bridge and the renderer. */
@@ -40,6 +41,8 @@ export interface OverlayEvent {
   activity?: Activity;
   /** You just sent a prompt, so the clock starts again. */
   newTurn?: boolean;
+  /** How many seconds the turn took that is over now. */
+  took?: number;
   /** The turn is over, although it did not end well. */
   turnOver?: boolean;
   /** Why the turn failed, when the reason has a picture of its own. */
@@ -78,6 +81,12 @@ export const MAX_LABEL_LENGTH = 20;
 
 export const VOLUMES = ['low', 'medium', 'high'] as const;
 export type Volume = (typeof VOLUMES)[number];
+
+/** What there is to hear about, and what it can sound like. */
+export const NEWS = ['question', 'done', 'error'] as const;
+export type News = (typeof NEWS)[number];
+export const SOUNDS = ['doorbell', 'chime', 'low', 'harp', 'knock', 'bird', 'none'] as const;
+export type Sound = (typeof SOUNDS)[number];
 
 export const WEAPONS = ['whip', 'feather', 'keyboard', 'fish'] as const;
 export type Weapon = (typeof WEAPONS)[number];
@@ -127,6 +136,7 @@ export interface OverlaySettings extends DevStyle {
   /** It is a quiet hour, which silences the overlay just like `muted`. */
   quiet: boolean;
   volume: Volume;
+  sounds: Record<News, Sound>;
   /** The beeps the characters talk in. */
   voice: boolean;
   /** A tick for every key the bot hits. */
@@ -138,6 +148,8 @@ export interface OverlaySettings extends DevStyle {
   silenceAfter: number;
   /** How many sessions may have a desk at the same time. */
   desks: number;
+  /** By the name of the project. */
+  projects: ProjectRules;
   language: Language;
   /** Changes when the PNGs with characters do. */
   spriteRevision: number;
@@ -157,6 +169,8 @@ export interface Preferences extends Omit<OverlaySettings, 'quiet' | 'language' 
   language: Language | null;
   /** An Electron accelerator, or empty for none. */
   hotkey: string;
+  /** The same, for the shortcut that goes to the session that has waited longest. */
+  jumpHotkey: string;
   quietHours: QuietHours | null;
   size: Size;
   /** Percent. */
@@ -167,6 +181,10 @@ export interface Preferences extends Omit<OverlaySettings, 'quiet' | 'language' 
   alwaysOnTop: boolean;
   /** Bring open questions up again after a while. */
   remindQuestions: boolean;
+  /** Send a notification when a turn took at least this many minutes, or 0 for never. */
+  notifyAfter: number;
+  /** Say what happened while you were away. */
+  welcomeBack: boolean;
   /** Note down how long agents worked and waited, per project. */
   journal: boolean;
   /** Folder with your own characters, or empty for the built-in ones. */
@@ -201,7 +219,12 @@ export interface SettingsPayload {
   language: Language;
   platform: string;
   version: string;
-  hotkeyActive: boolean;
+  /** Whether the system has accepted the shortcuts. */
+  hotkeysActive: Record<Hotkey, boolean>;
+  /** Until when it is quiet because you asked for it, in milliseconds. */
+  quietUntil: number | null;
+  /** Every project that is known, by name. */
+  knownProjects: string[];
   /** Null when the system cannot open this copy at login. */
   openAtLogin: boolean | null;
   hooks: Record<Agent, Connection>;
@@ -214,7 +237,10 @@ export interface SettingsPayload {
   deadline: number | null;
 }
 
-export const SETTINGS_ACTIONS = ['toggleOpenAtLogin', 'openFile', 'whip'] as const;
+/** The settings that hold a shortcut. */
+export type Hotkey = 'hotkey' | 'jumpHotkey';
+
+export const SETTINGS_ACTIONS = ['toggleOpenAtLogin', 'openFile', 'whip', 'toggleSnooze'] as const;
 export type SettingsAction = (typeof SETTINGS_ACTIONS)[number];
 
 /** What the preload of the settings window exposes as `window.settings`. */
@@ -228,6 +254,8 @@ export interface SettingsApi {
   connect(agent: Agent): void;
   /** Runs the hooks of an agent the way it would, to see whether they arrive. */
   test(agent: Agent): void;
+  /** Plays a sound once. */
+  hearSound(sound: Sound): void;
   /** Starts a countdown, or stops it with null. */
   countDown(minutes: number | null): void;
   /** Returns what is wrong with the files, or null when the pack was added. */
@@ -259,6 +287,12 @@ export interface InitPayload {
   usages: Usage[];
 }
 
+/** A sign next to the dev. The head is in capitals of the small font. */
+export interface Banner {
+  head: string;
+  text: string;
+}
+
 /** What the preload exposes as `window.whipper`. */
 export interface WhipperApi {
   init(): Promise<InitPayload>;
@@ -267,6 +301,11 @@ export interface WhipperApi {
   /** A question has been waiting, or a busy session has been silent, for a while. */
   onReminder(listener: (event: OverlayEvent) => void): void;
   onAchievement(listener: (title: Text) => void): void;
+  onBanner(listener: (banner: Banner) => void): void;
+  /** What you want from a session has changed in the settings. */
+  onMark(listener: (agent: Worker, session: string, mark: Mark | null) => void): void;
+  /** The settings window wants to play a sound. */
+  onSound(listener: (sound: Sound) => void): void;
   onDeadline(listener: (endsAt: number | null) => void): void;
   /** The countdown is over. */
   onAlarm(listener: () => void): void;
@@ -296,6 +335,9 @@ export const IPC = {
   settings: 'whipper:settings',
   reminder: 'whipper:reminder',
   achievement: 'whipper:achievement',
+  banner: 'whipper:banner',
+  mark: 'whipper:mark',
+  sound: 'whipper:sound',
   recordHit: 'whipper:record-hit',
   recordCoffee: 'whipper:record-coffee',
   openSession: 'whipper:open-session',
@@ -313,6 +355,7 @@ export const IPC = {
   settingsConnect: 'settings:connect',
   settingsTest: 'settings:test',
   settingsShow: 'settings:show',
+  settingsHearSound: 'settings:hear-sound',
   settingsCountDown: 'settings:count-down',
   settingsAddPack: 'settings:add-pack',
   settingsRemovePack: 'settings:remove-pack',

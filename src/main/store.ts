@@ -5,12 +5,16 @@ import {
   HAIRS,
   HAIR_COLORS,
   MAX_DESKS,
+  NEWS,
   SCENE_SCALES,
+  SOUNDS,
   VOLUMES,
   WEAPONS,
+  type Hotkey,
   type Preferences,
   type Size,
 } from '../shared/types';
+import { parseRules } from '../shared/projects';
 import { LANGUAGES } from '../shared/strings';
 import { writeJson } from './json-file';
 import { packName } from './packs';
@@ -38,10 +42,12 @@ const DEFAULTS: StoreData = {
   language: null,
   muted: false,
   volume: 'medium',
+  sounds: { question: 'doorbell', done: 'chime', error: 'low' },
   voice: true,
   typing: false,
   weapon: 'whip',
   hotkey: DEFAULT_HOTKEY,
+  jumpHotkey: '',
   quietHours: null,
   size: 'medium',
   opacity: 100,
@@ -51,7 +57,10 @@ const DEFAULTS: StoreData = {
   reduceMotion: false,
   remindQuestions: true,
   silenceAfter: 5,
+  notifyAfter: 5,
+  welcomeBack: true,
   desks: MAX_DESKS,
+  projects: {},
   journal: true,
   character: 'dev',
   hair: 'messy',
@@ -72,6 +81,12 @@ const oneOf = <T>(options: readonly T[], value: unknown, fallback: T): T =>
 const within = (value: unknown, least: number, most: number, fallback: number): number =>
   typeof value === 'number' && value >= least && value <= most ? Math.round(value) : fallback;
 
+function parseSounds(raw: unknown): StoreData['sounds'] {
+  const chosen = (raw ?? {}) as Record<string, unknown>;
+  const sounds = NEWS.map((news) => [news, oneOf(SOUNDS, chosen[news], DEFAULTS.sounds[news])]);
+  return Object.fromEntries(sounds) as StoreData['sounds'];
+}
+
 /** Keeps every well-formed field and falls back to the default for the rest. */
 function parse(raw: unknown): StoreData {
   if (typeof raw !== 'object' || raw === null) return { ...DEFAULTS };
@@ -81,15 +96,21 @@ function parse(raw: unknown): StoreData {
     const value = data[key];
     return typeof value === 'boolean' ? value : DEFAULTS[key];
   };
+  const keys = (key: Hotkey): string => {
+    const value = data[key];
+    return typeof value === 'string' ? value.slice(0, 60) : DEFAULTS[key];
+  };
   return {
     port: isValidPort(data['port']) ? data['port'] : DEFAULTS.port,
     language: oneOf<StoreData['language']>(LANGUAGES, data['language'], null),
     muted: flag('muted'),
     volume: oneOf(VOLUMES, data['volume'], DEFAULTS.volume),
+    sounds: parseSounds(data['sounds']),
     voice: flag('voice'),
     typing: flag('typing'),
     weapon: oneOf(WEAPONS, data['weapon'], DEFAULTS.weapon),
-    hotkey: typeof data['hotkey'] === 'string' ? data['hotkey'].slice(0, 60) : DEFAULTS.hotkey,
+    hotkey: keys('hotkey'),
+    jumpHotkey: keys('jumpHotkey'),
     quietHours: parseQuietHours(data['quietHours']),
     size: oneOf(SIZES, data['size'], DEFAULTS.size),
     opacity: within(data['opacity'], 20, 100, DEFAULTS.opacity),
@@ -99,6 +120,9 @@ function parse(raw: unknown): StoreData {
     reduceMotion: flag('reduceMotion'),
     remindQuestions: flag('remindQuestions'),
     silenceAfter: within(data['silenceAfter'], 0, 120, DEFAULTS.silenceAfter),
+    notifyAfter: within(data['notifyAfter'], 0, 240, DEFAULTS.notifyAfter),
+    welcomeBack: flag('welcomeBack'),
+    projects: parseRules(data['projects']),
     desks: within(data['desks'], 1, MAX_DESKS, DEFAULTS.desks),
     journal: flag('journal'),
     character: oneOf(CHARACTERS, data['character'], DEFAULTS.character),

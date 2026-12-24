@@ -2,12 +2,16 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type { Text } from '../shared/strings';
 import {
   IPC,
+  type Banner,
   type InitPayload,
+  type Mark,
   type OverlayEvent,
   type OverlaySettings,
+  type Sound,
   type SpriteSources,
   type Usage,
   type WhipperApi,
+  type Worker,
 } from '../shared/types';
 
 // Only these calls cross the bridge; the renderer never sees ipcRenderer itself.
@@ -24,6 +28,15 @@ const api: WhipperApi = {
   },
   onAchievement: (listener) => {
     ipcRenderer.on(IPC.achievement, (_event, title: Text) => listener(title));
+  },
+  onBanner: (listener) => {
+    ipcRenderer.on(IPC.banner, (_event, banner: Banner) => listener(banner));
+  },
+  onMark: (listener) => {
+    ipcRenderer.on(IPC.mark, (_event, changed: [Worker, string, Mark | null]) => listener(...changed));
+  },
+  onSound: (listener) => {
+    ipcRenderer.on(IPC.sound, (_event, sound: Sound) => listener(sound));
   },
   onDeadline: (listener) => {
     ipcRenderer.on(IPC.deadline, (_event, endsAt: number | null) => listener(endsAt));

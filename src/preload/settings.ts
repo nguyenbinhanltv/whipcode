@@ -13,6 +13,7 @@ const api: SettingsApi = {
   act: (action) => ipcRenderer.send(IPC.settingsAct, action),
   connect: (agent) => ipcRenderer.send(IPC.settingsConnect, agent),
   test: (agent) => ipcRenderer.send(IPC.settingsTest, agent),
+  hearSound: (sound) => ipcRenderer.send(IPC.settingsHearSound, sound),
   countDown: (minutes) => ipcRenderer.send(IPC.settingsCountDown, minutes),
   addPack: (name, files) =>
     ipcRenderer.invoke(IPC.settingsAddPack, name, files) as Promise<PackProblem | null>,
