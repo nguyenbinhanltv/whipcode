@@ -1,0 +1,80 @@
+import { app, dialog, shell, type MessageBoxOptions } from 'electron';
+import type { Text } from '../shared/strings';
+import type { Agent } from '../shared/types';
+import { TARGETS, type HookInstaller } from './hook-installer';
+import { DOWNLOAD_PAGE, findUpdate } from './updates';
+
+/** Says a text in the user's language. */
+export type Say = (text: Text, ...values: readonly (string | number)[]) => string;
+
+/** The overlay never takes focus, so a dialog has to bring the app forward itself. */
+async function ask(options: MessageBoxOptions): Promise<number> {
+  app.focus({ steal: true });
+  const { response } = await dialog.showMessageBox({ title: 'Claude Whipper', ...options });
+  return response;
+}
+
+/** Connects an agent, or disconnects one that is connected, after asking. */
+export async function connectAgent(installer: HookInstaller, agent: Agent, say: Say): Promise<void> {
+  const { name } = TARGETS[agent];
+  const path = installer.path(agent);
+  const connected = installer.status(agent) === 'on';
+  const what = connected
+    ? say('This removes the hooks of Claude Whipper from {0}.', path)
+    : say(
+        'This adds hooks to {0}, so {1} can tell the overlay what it is doing. They pass their data to this app on your computer only.',
+        path,
+        name,
+      );
+  const answer = await ask({
+    type: 'question',
+    message: say(connected ? 'Disconnect {0}?' : 'Connect {0}?', name),
+    detail: `${what} ${say('Everything else in the file stays, and a backup is saved next to it.')}`,
+    buttons: [say(connected ? 'Disconnect' : 'Connect'), say('Cancel')],
+    defaultId: 0,
+    cancelId: 1,
+  });
+  if (answer !== 0) return;
+  try {
+    const backup = connected ? installer.uninstall(agent) : installer.install(agent);
+    const next =
+      agent === 'codex' && !connected
+        ? say('Codex asks you to approve new hooks: run /hooks in Codex.')
+        : say('Open {0} sessions may need a restart.', name);
+    await ask({
+      type: 'info',
+      message: say(connected ? '{0} is disconnected.' : '{0} is connected.', name),
+      detail: backup ? `${next}\n\n${say('Backup: {0}', backup)}` : next,
+    });
+  } catch (error) {
+    await ask({
+      type: 'error',
+      message: say('Could not change {0}', path),
+      detail: String(error),
+    });
+  }
+}
+
+export async function checkForUpdates(say: Say): Promise<void> {
+  try {
+    const version = await findUpdate();
+    if (version === null) {
+      await ask({ type: 'info', message: say('Version {0} is the latest.', app.getVersion()) });
+      return;
+    }
+    const answer = await ask({
+      type: 'info',
+      message: say('Version {0} is available.', version),
+      buttons: [say('Open Download Page'), say('Later')],
+      defaultId: 0,
+      cancelId: 1,
+    });
+    if (answer === 0) await shell.openExternal(DOWNLOAD_PAGE);
+  } catch (error) {
+    await ask({
+      type: 'error',
+      message: say('Could not check for updates.'),
+      detail: String(error),
+    });
+  }
+}

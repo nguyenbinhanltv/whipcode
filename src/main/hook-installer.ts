@@ -4,19 +4,14 @@ import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import claudeHooks from '../../claude-hooks-snippet.json';
 import antigravityHooks from '../../hooks/antigravity.json';
+import claudeWindowsHooks from '../../hooks/claude-windows.json';
 import codexHooks from '../../hooks/codex.json';
 import grokHooks from '../../hooks/grok.json';
-import type { Agent } from '../shared/types';
+import type { Agent, HookStatus } from '../shared/types';
 import { writeJson } from './json-file';
 import { DEFAULT_PORT } from './store';
 
 type Json = Record<string, unknown>;
-
-/**
- * `missing`: the agent is not on this computer. `outdated`: our hooks are there, but from another
- * version or for another port. `broken`: the file is not valid JSON, so we keep our hands off it.
- */
-export type HookStatus = 'missing' | 'off' | 'on' | 'outdated' | 'broken';
 
 interface Target {
   name: string;
@@ -26,6 +21,8 @@ interface Target {
   homeVariable?: string;
   file: string[];
   hooks: Json;
+  /** For Windows, where nothing guarantees that there is a shell with `curl` and `||`. */
+  windowsHooks?: Json;
 }
 
 export const TARGETS: Record<Agent, Target> = {
@@ -35,6 +32,7 @@ export const TARGETS: Record<Agent, Target> = {
     homeVariable: 'CLAUDE_CONFIG_DIR',
     file: ['settings.json'],
     hooks: claudeHooks,
+    windowsHooks: claudeWindowsHooks,
   },
   codex: {
     name: 'Codex',
@@ -61,6 +59,7 @@ export class HookInstaller {
     private readonly port: number,
     private readonly userHome = homedir(),
     private readonly env: NodeJS.ProcessEnv = process.env,
+    private readonly platform = process.platform,
   ) {}
 
   path(agent: Agent): string {
@@ -108,17 +107,18 @@ export class HookInstaller {
 
   /** Our hook file with the port that is really in use. */
   private ours(agent: Agent): Json {
-    const text = JSON.stringify(TARGETS[agent].hooks);
+    const { hooks, windowsHooks } = TARGETS[agent];
+    const text = JSON.stringify((this.platform === 'win32' && windowsHooks) || hooks);
     return JSON.parse(text.replaceAll(`127.0.0.1:${DEFAULT_PORT}/`, `127.0.0.1:${this.port}/`)) as Json;
   }
 
   private isOurs(agent: Agent, entry: unknown): boolean {
-    const command = isObject(entry) ? entry['command'] : undefined;
-    if (typeof command !== 'string') return false;
+    const target = isObject(entry) ? (entry['command'] ?? entry['url']) : undefined;
+    if (typeof target !== 'string') return false;
     // `/event` was used before each agent had an address of its own.
     return (
-      new RegExp(`//127\\.0\\.0\\.1:\\d+/hook/${agent}\\b`).test(command) ||
-      [DEFAULT_PORT, this.port].some((port) => command.includes(`//127.0.0.1:${port}/event`))
+      new RegExp(`//127\\.0\\.0\\.1:\\d+/hook/${agent}\\b`).test(target) ||
+      [DEFAULT_PORT, this.port].some((port) => target.includes(`//127.0.0.1:${port}/event`))
     );
   }
 
@@ -176,4 +176,7 @@ const isHollow = (value: unknown): boolean =>
 
 /** A matcher group whose list of commands is gone. */
 const isEmptied = (value: unknown): boolean =>
-  isObject(value) && !('command' in value) && !('hooks' in value && !isHollow(value['hooks']));
+  isObject(value) &&
+  !('command' in value) &&
+  !('url' in value) &&
+  !('hooks' in value && !isHollow(value['hooks']));

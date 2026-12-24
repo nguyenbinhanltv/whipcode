@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { roughTime, say, type Language } from '../shared/strings';
 import type { OverlayEvent } from '../shared/types';
 import { writeJson } from './json-file';
 import { RecentMap } from './recent';
@@ -61,11 +62,8 @@ function parse(raw: unknown): Days {
 }
 
 /** `2h 5m`, `12m`, `under 1m`. */
-export function duration(time: number): string {
-  const minutes = Math.floor(time / 60);
-  if (minutes < 1) return 'under 1m';
-  return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
-}
+const duration = (language: Language, time: number): string =>
+  time < 60 ? say(language, 'under 1m') : roughTime(language, time);
 
 /**
  * Notes down how long agents worked on each project and how long they waited for you. It stays
@@ -110,7 +108,7 @@ export class Journal {
     });
   }
 
-  report(): JournalReport {
+  report(language: Language): JournalReport {
     for (const session of this.sessions.values()) this.settle(session);
     const now = this.now();
     const today = this.days[dayOf(now)] ?? {};
@@ -125,8 +123,8 @@ export class Journal {
       start.setDate(start.getDate() - 1);
     }
     return [
-      { title: 'Today', lines: summary(today) },
-      { title: 'Last 7 Days', lines: summary(week) },
+      { title: say(language, 'Today'), lines: summary(today, language) },
+      { title: say(language, 'Last 7 Days'), lines: summary(week, language) },
     ].filter(({ lines }) => lines.length > 0);
   }
 
@@ -168,12 +166,12 @@ export class Journal {
   }
 }
 
-function summary(day: Day): string[] {
+function summary(day: Day, language: Language): string[] {
   const projects = Object.entries(day).sort(([, a], [, b]) => b.worked - a.worked);
   const lines = projects.slice(0, PROJECTS_SHOWN).map(([project, { worked, waited }]) => {
-    const waiting = waited >= 60 ? `, waited ${duration(waited)} for you` : '';
-    return `${project}: ${duration(worked)}${waiting}`;
+    const line = `${project}: ${duration(language, worked)}`;
+    return waited < 60 ? line : say(language, '{0}, waited {1} for you', line, duration(language, waited));
   });
   const more = projects.length - lines.length;
-  return more > 0 ? [...lines, `and ${more} more`] : lines;
+  return more > 0 ? [...lines, say(language, 'and {0} more', more)] : lines;
 }

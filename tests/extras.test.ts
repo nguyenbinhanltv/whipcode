@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mock, test } from 'node:test';
-import { isSafeAccelerator } from '../src/main/accelerator';
+import { isSafeAccelerator } from '../src/shared/accelerator';
 import { isQuiet, parseQuietHours } from '../src/main/quiet-hours';
 import { HostApps } from '../src/main/host-apps';
 import { Reminders } from '../src/main/reminders';
@@ -11,7 +11,8 @@ import { Stats } from '../src/main/stats';
 import { isNewer } from '../src/main/version';
 import { isDark, outfitFor } from '../src/renderer/seasons';
 import { Temper } from '../src/renderer/temper';
-import { clockTime, roughTime } from '../src/renderer/time';
+import { clockTime } from '../src/renderer/time';
+import { roughTime } from '../src/shared/strings';
 import type { OverlayEvent } from '../src/shared/types';
 
 const at = (time: string): Date => new Date(`2026-06-01T${time}:00`);
@@ -93,7 +94,7 @@ test('stats survive a restart and unlock each achievement once', () => {
       bestCombo: 6,
       coffees: 2,
       strikesEnded: 1,
-      finished: { claude: 1, codex: 1, grok: 0, antigravity: 0 },
+      finished: { claude: 1, codex: 1, grok: 0, antigravity: 0, other: 0 },
     });
     assert.deepEqual(unlocked.slice(3), ['Good Boss']);
   } finally {
@@ -140,7 +141,7 @@ test('outfits follow the calendar', () => {
 
 test('times are written short', () => {
   assert.deepEqual([0, 42, 725, 3729].map(clockTime), ['0:00', '0:42', '12:05', '1:02:09']);
-  assert.deepEqual([42, 250, 3900].map(roughTime), ['42s', '4m', '1h 5m']);
+  assert.deepEqual([42, 250, 3900].map((time) => roughTime('en', time)), ['42s', '4m', '1h 5m']);
 });
 
 test('versions compare by number, not by letter', () => {

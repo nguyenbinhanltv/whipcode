@@ -3,23 +3,27 @@ import { join } from 'node:path';
 import {
   Notification,
   app,
-  dialog,
   ipcMain,
   shell,
   type IpcMainEvent,
-  type MessageBoxOptions,
 } from 'electron';
 import {
   AGENTS,
   IPC,
   MARKS,
+  SETTINGS_ACTIONS,
+  WORKERS,
   type Agent,
   type InitPayload,
   type Mark,
+  type SettingsPayload,
+  type Worker,
   type OverlayEvent,
   type OverlaySettings,
   type SpriteSources,
 } from '../shared/types';
+import { say as translate, sayLabel, type Language } from '../shared/strings';
+import { checkForUpdates, connectAgent, type Say } from './dialogs';
 import { HookInstaller, TARGETS } from './hook-installer';
 import { startHookServer, type HookServer } from './hook-server';
 import { HostApps } from './host-apps';
@@ -30,8 +34,8 @@ import { RecentMap } from './recent';
 import { Reminders, isQuestion, type ReminderKind } from './reminders';
 import { ACHIEVEMENTS, Stats } from './stats';
 import { Store, resolvePort, type StoreData } from './store';
+import { SettingsWindow } from './settings-window';
 import { AppTray } from './tray';
-import { DOWNLOAD_PAGE, findUpdate } from './updates';
 import { OverlayWindow } from './window';
 
 // Safe mode is the only mode: nothing in this app sends keystrokes, signals or
@@ -52,17 +56,10 @@ function loadSheet(name: string): string | null {
 }
 
 function loadSheets(): SpriteSources {
-  const names = ['dev', ...AGENTS] as const;
+  const names = ['dev', ...WORKERS] as const;
   return Object.fromEntries(
     names.map((name) => [name, loadSheet(`${name}-sheet.png`)]),
   ) as SpriteSources;
-}
-
-/** The overlay never takes focus, so a dialog has to bring the app forward itself. */
-async function ask(options: MessageBoxOptions): Promise<number> {
-  app.focus({ steal: true });
-  const { response } = await dialog.showMessageBox({ title: 'Claude Whipper', ...options });
-  return response;
 }
 
 async function main(): Promise<void> {
@@ -78,7 +75,6 @@ async function main(): Promise<void> {
   const lastEvents = new RecentMap<OverlayEvent>();
   const port = resolvePort(store);
   const installer = new HookInstaller(port);
-  let hookStatus = 'Hooks: starting...';
   let hookServer: HookServer | null = null;
   let lastWhip = 0;
   let quiet = isQuiet(store.get('quietHours'));
@@ -86,6 +82,11 @@ async function main(): Promise<void> {
   const send = (channel: string, payload: unknown): void => {
     if (!win.isDestroyed()) win.webContents.send(channel, payload);
   };
+
+  const language = (): Language =>
+    store.get('language') ?? (app.getLocale().startsWith('vi') ? 'vi' : 'en');
+  const say: Say = (text, ...values) => translate(language(), text, ...values);
+  let hookStatus = (): string => say('Hooks: starting...');
 
   const hosts = new HostApps();
   const marks = new RecentMap<Mark>();
@@ -96,14 +97,14 @@ async function main(): Promise<void> {
   /** Tells you what a session needs while the overlay is hidden and cannot. */
   const notify = (event: OverlayEvent, kind: ReminderKind = 'question'): void => {
     if (!Notification.isSupported()) return;
-    const { agent, project, label } = event;
-    const { name } = TARGETS[agent];
+    const { agent, name, project, label } = event;
+    const who = agent === 'other' ? (name ?? agent) : TARGETS[agent].name;
     const news =
       kind === 'silence'
-        ? `No news for ${store.get('silenceAfter')} minutes. Something may be stuck.`
-        : (label ?? 'Need input!');
+        ? say('No news for {0} minutes. Something may be stuck.', store.get('silenceAfter'))
+        : sayLabel(language(), label ?? 'Need input!');
     const notification = new Notification({
-      title: kind === 'silence' ? `${name} has gone quiet` : `${name} needs you`,
+      title: say(kind === 'silence' ? '{0} has gone quiet' : '{0} needs you', who),
       body: project ? `${project}: ${news}` : news,
       silent: store.get('muted') || quiet,
     });
@@ -163,6 +164,7 @@ async function main(): Promise<void> {
     reduceMotion: store.get('reduceMotion'),
     silenceAfter: store.get('silenceAfter'),
     desks: store.get('desks'),
+    language: language(),
   });
   const change = (changes: Partial<StoreData>): void => {
     store.update(changes);
@@ -176,65 +178,28 @@ async function main(): Promise<void> {
     refreshTray();
   };
 
-  /** Connects an agent, or disconnects one that is connected, after asking. */
-  const connect = async (agent: Agent): Promise<void> => {
-    const { name } = TARGETS[agent];
-    const path = installer.path(agent);
-    const connected = installer.status(agent) === 'on';
-    const answer = await ask({
-      type: 'question',
-      message: connected ? `Disconnect ${name}?` : `Connect ${name}?`,
-      detail:
-        (connected
-          ? `This removes the hooks of Claude Whipper from ${path}.`
-          : `This adds hooks to ${path}, so ${name} can tell the overlay what it is doing. ` +
-            'They pass their data to this app on your computer only.') +
-        ' Everything else in the file stays, and a backup is saved next to it.',
-      buttons: [connected ? 'Disconnect' : 'Connect', 'Cancel'],
-      defaultId: 0,
-      cancelId: 1,
-    });
-    if (answer !== 0) return;
-    try {
-      const backup = connected ? installer.uninstall(agent) : installer.install(agent);
-      const next =
-        agent === 'codex' && !connected
-          ? 'Codex asks you to approve new hooks: run /hooks in Codex.'
-          : `Open ${name} sessions may need a restart.`;
-      await ask({
-        type: 'info',
-        message: connected ? `${name} is disconnected.` : `${name} is connected.`,
-        detail: backup ? `${next}\n\nBackup: ${backup}` : next,
-      });
-    } catch (error) {
-      await ask({ type: 'error', message: `Could not change ${path}`, detail: String(error) });
-    }
-    refreshTray();
-  };
-
-  const checkForUpdates = async (): Promise<void> => {
-    try {
-      const version = await findUpdate();
-      if (version === null) {
-        await ask({ type: 'info', message: `Version ${app.getVersion()} is the latest.` });
-        return;
-      }
-      const answer = await ask({
-        type: 'info',
-        message: `Version ${version} is available.`,
-        buttons: ['Open Download Page', 'Later'],
-        defaultId: 0,
-        cancelId: 1,
-      });
-      if (answer === 0) await shell.openExternal(DOWNLOAD_PAGE);
-    } catch (error) {
-      await ask({ type: 'error', message: 'Could not check for updates.', detail: String(error) });
-    }
-  };
-
   // An unpackaged copy would register the bare Electron binary.
   const openAtLogin = (): boolean | null =>
     app.isPackaged ? app.getLoginItemSettings().openAtLogin : null;
+
+  const toggleOpenAtLogin = (): void => {
+    app.setLoginItemSettings({ openAtLogin: !openAtLogin() });
+    refreshTray();
+  };
+  const connect = (agent: Agent): void => void connectAgent(installer, agent, say).then(refreshTray);
+  const settingsWindow = new SettingsWindow(
+    (): SettingsPayload => ({
+      values: store.all,
+      language: language(),
+      platform: process.platform,
+      version: app.getVersion(),
+      hotkeyActive,
+      openAtLogin: openAtLogin(),
+      hooks: Object.fromEntries(
+        AGENTS.map((agent) => [agent, { name: TARGETS[agent].name, status: installer.status(agent) }]),
+      ) as SettingsPayload['hooks'],
+    }),
+  );
 
   const tray = new AppTray({
     toggleVisible: () => (overlay.visible ? overlay.hide() : overlay.show()),
@@ -244,37 +209,36 @@ async function main(): Promise<void> {
       overlay.resetPosition();
       overlay.show();
     },
-    connect: (agent) => void connect(agent),
-    toggleOpenAtLogin: () => {
-      app.setLoginItemSettings({ openAtLogin: !openAtLogin() });
-      refreshTray();
-    },
+    connect,
+    toggleOpenAtLogin,
     clearJournal: () => {
       journal.clear();
       refreshTray();
     },
-    editSettings: () => void shell.openPath(store.path),
-    checkForUpdates: () => void checkForUpdates(),
+    openSettings: () => settingsWindow.open(),
+    checkForUpdates: () => void checkForUpdates(say),
     quit: () => app.quit(),
   });
   let hotkeyActive = registerWhipHotkey(store.get('hotkey'), whip);
 
   function refreshTray(): void {
+    settingsWindow.refresh();
     tray.update({
+      say,
       visible: overlay.visible,
       settings: store.all,
       quiet,
-      hookStatus,
+      hookStatus: hookStatus(),
       hotkeyActive,
       hooks: Object.fromEntries(
         AGENTS.map((agent) => [agent, installer.status(agent)]),
       ) as Record<Agent, ReturnType<HookInstaller['status']>>,
       stats: {
-        lines: stats.summary(),
+        lines: stats.summary(language()),
         unlocked: ACHIEVEMENTS.filter((a) => a.reached(stats.totals)).map((a) => a.title),
         locked: ACHIEVEMENTS.filter((a) => !a.reached(stats.totals)),
       },
-      journal: journal.report(),
+      journal: journal.report(language()),
       openAtLogin: openAtLogin(),
     });
   }
@@ -289,7 +253,7 @@ async function main(): Promise<void> {
       send(IPC.settings, settings());
     }
     // Time in the journal passes by itself. An open menu is only replaced when it has to be.
-    const written = JSON.stringify(journal.report());
+    const written = JSON.stringify(journal.report('en'));
     if (now !== shownQuiet || written !== shownJournal) refreshTray();
     shownQuiet = now;
     shownJournal = written;
@@ -319,15 +283,15 @@ async function main(): Promise<void> {
     refreshTraySoon();
   });
   ipcMain.on(IPC.openSession, (_event: IpcMainEvent, agent: unknown, session: unknown) => {
-    if (AGENTS.includes(agent as Agent) && typeof session === 'string') {
-      hosts.show({ agent: agent as Agent, session });
+    if (WORKERS.includes(agent as Worker) && typeof session === 'string') {
+      hosts.show({ agent: agent as Worker, session });
     }
   });
   ipcMain.on(
     IPC.markSession,
     (_event: IpcMainEvent, agent: unknown, session: unknown, wanted: unknown) => {
-      if (!AGENTS.includes(agent as Agent) || typeof session !== 'string') return;
-      const key = `${agent as Agent}/${session}`;
+      if (!WORKERS.includes(agent as Worker) || typeof session !== 'string') return;
+      const key = `${agent as Worker}/${session}`;
       const mark = MARKS.find((one) => one === wanted);
       if (mark) marks.set(key, mark);
       else marks.delete(key);
@@ -342,6 +306,25 @@ async function main(): Promise<void> {
     },
   );
   ipcMain.on(IPC.hide, () => overlay.hide());
+
+  // The settings window may change more than the overlay, so check who is asking.
+  const fromSettings = (event: IpcMainEvent): boolean => settingsWindow.owns(event.sender.id);
+  ipcMain.handle(IPC.settingsLoad, (event) =>
+    settingsWindow.owns(event.sender.id) ? settingsWindow.payload() : null,
+  );
+  ipcMain.on(IPC.settingsChange, (event, changes: unknown) => {
+    if (fromSettings(event)) change(store.accept(changes));
+  });
+  ipcMain.on(IPC.settingsConnect, (event, agent: unknown) => {
+    if (fromSettings(event) && AGENTS.includes(agent as Agent)) connect(agent as Agent);
+  });
+  ipcMain.on(IPC.settingsAct, (event, wanted: unknown) => {
+    const action = SETTINGS_ACTIONS.find((one) => one === wanted);
+    if (!fromSettings(event) || !action) return;
+    if (action === 'whip') whip();
+    else if (action === 'openFile') void shell.openPath(store.path);
+    else toggleOpenAtLogin();
+  });
 
   // Rebuilding the menu for every hit of a combo would be wasteful.
   let trayTimer: NodeJS.Timeout | null = null;
@@ -379,12 +362,14 @@ async function main(): Promise<void> {
         ...(mark ? { mark } : {}),
       });
     });
-    hookStatus = `Hooks: ${hookServer.url.replace('http://', '')}`;
+    const address = hookServer.url.replace('http://', '');
+    hookStatus = () => say('Hooks: {0}', address);
     console.log(`[hooks] listening on ${hookServer.url}`);
   } catch (error) {
     // The overlay is still useful without hooks, so say so in the tray and carry on.
     const code = (error as NodeJS.ErrnoException).code;
-    hookStatus = code === 'EADDRINUSE' ? `Hooks off: port ${port} in use` : 'Hooks off: see log';
+    hookStatus = () =>
+      code === 'EADDRINUSE' ? say('Hooks off: port {0} in use', port) : say('Hooks off: see log');
     console.error(`[hooks] could not listen on port ${port}:`, error);
   }
   refreshTray();

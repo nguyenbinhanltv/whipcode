@@ -1,0 +1,161 @@
+:root {
+  color-scheme: light dark;
+  --back: #f6f3ef;
+  --card: #ffffff;
+  --line: #e4ded6;
+  --text: #1d1a26;
+  --quiet: #6d6879;
+  --accent: #b9572f;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --back: #1d1a26;
+    --card: #2a2636;
+    --line: #3b3649;
+    --text: #fff8f0;
+    --quiet: #aaa4b8;
+    --accent: #f59a6c;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--back);
+  color: var(--text);
+  font: 14px/1.45 system-ui, sans-serif;
+  accent-color: var(--accent);
+}
+
+main {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 20px;
+}
+
+h2 {
+  margin: 22px 0 8px;
+  font-size: 15px;
+}
+
+section:first-child h2 {
+  margin-top: 0;
+}
+
+.card {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 7px 14px;
+}
+
+.row + .row {
+  border-top: 1px solid var(--line);
+}
+
+.row > label,
+.row > .label {
+  flex: 1;
+}
+
+.row small,
+p {
+  display: block;
+  margin: 0;
+  color: var(--quiet);
+  font-size: 12px;
+}
+
+p {
+  padding: 0 2px 8px;
+}
+
+.warning {
+  color: #c62839;
+}
+
+@media (prefers-color-scheme: dark) {
+  .warning {
+    color: #ff8a94;
+  }
+}
+
+button,
+select,
+input[type='number'],
+input[type='time'] {
+  min-height: 28px;
+  padding: 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--back);
+  color: inherit;
+  font: inherit;
+}
+
+input[type='number'] {
+  width: 68px;
+}
+
+input[type='checkbox'] {
+  width: 17px;
+  height: 17px;
+}
+
+button:hover {
+  border-color: var(--accent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+kbd {
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font: inherit;
+}
+
+.weapons {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+
+.weapons button {
+  padding: 8px;
+  background: var(--card);
+}
+
+.weapons [aria-checked='true'] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.weapons canvas {
+  display: block;
+  width: 100%;
+  margin-bottom: 6px;
+  image-rendering: pixelated;
+}
+
+footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 22px;
+  color: var(--quiet);
+}

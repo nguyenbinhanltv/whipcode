@@ -1,0 +1,237 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:4789/hook/claude",
+            "headers": {
+              "X-Grok-Hook-Event": "$GROK_HOOK_EVENT"
+            },
+            "allowedEnvVars": [
+              "GROK_HOOK_EVENT"
+            ],
+            "timeout": 1
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:4789/hook/claude",
+            "headers": {
+              "X-Grok-Hook-Event": "$GROK_HOOK_EVENT"
+            },
+            "allowedEnvVars": [
+              "GROK_HOOK_EVENT"
+            ],
+            "timeout": 1
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:4789/hook/claude",
+            "headers": {
+              "X-Grok-Hook-Event": "$GROK_HOOK_EVENT"
+            },
+            "allowedEnvVars": [
+              "GROK_HOOK_EVENT"
+            ],
+            "timeout": 1
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:4789/hook/claude",
+            "headers": {
+              "X-Grok-Hook-Event": "$GROK_HOOK_EVENT"
+            },
+            "allowedEnvVars": [
+              "GROK_HOOK_EVENT"
+            ],
+            "timeout": 1
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:4789/hook/claude",
+            "headers": {
+              "X-Grok-Hook-Event": "$GROK_HOOK_EVENT"
+            },
+            "allowedEnvVars": [
+              "GROK_HOOK_EVENT"
+            ],
+            "timeout": 1
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:4789/hook/claude",
+            "headers": {
+              "X-Grok-Hook-Event": "$GROK_HOOK_EVENT"
+            },
+            "allowedEnvVars": [
+              "GROK_HOOK_EVENT"
+            ],
+            "timeout": 1
+          }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:4789/hook/claude",
+            "headers": {
+              "X-Grok-Hook-Event": "$GROK_HOOK_EVENT"
+            },
+            "allowedEnvVars": [
+              "GROK_HOOK_EVENT"
+            ],
+            "timeout": 1
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:4789/hook/claude",
+            "headers": {
+              "X-Grok-Hook-Event": "$GROK_HOOK_EVENT"
+            },
+            "allowedEnvVars": [
+              "GROK_HOOK_EVENT"
+            ],
+            "timeout": 1
+          }
+        ]
+      }
+    ],
+    "TaskCreated": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:4789/hook/claude",
+            "headers": {
+              "X-Grok-Hook-Event": "$GROK_HOOK_EVENT"
+            },
+            "allowedEnvVars": [
+              "GROK_HOOK_EVENT"
+            ],
+            "timeout": 1
+          }
+        ]
+      }
+    ],
+    "TaskCompleted": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:4789/hook/claude",
+            "headers": {
+              "X-Grok-Hook-Event": "$GROK_HOOK_EVENT"
+            },
+            "allowedEnvVars": [
+              "GROK_HOOK_EVENT"
+            ],
+            "timeout": 1
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:4789/hook/claude",
+            "headers": {
+              "X-Grok-Hook-Event": "$GROK_HOOK_EVENT"
+            },
+            "allowedEnvVars": [
+              "GROK_HOOK_EVENT"
+            ],
+            "timeout": 1
+          }
+        ]
+      }
+    ],
+    "PostCompact": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:4789/hook/claude",
+            "headers": {
+              "X-Grok-Hook-Event": "$GROK_HOOK_EVENT"
+            },
+            "allowedEnvVars": [
+              "GROK_HOOK_EVENT"
+            ],
+            "timeout": 1
+          }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:4789/hook/claude",
+            "headers": {
+              "X-Grok-Hook-Event": "$GROK_HOOK_EVENT"
+            },
+            "allowedEnvVars": [
+              "GROK_HOOK_EVENT"
+            ],
+            "timeout": 1
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "shell": "powershell",
+            "command": "if (-not $env:GROK_HOOK_EVENT) { try { Invoke-RestMethod -Method Post -Uri http://127.0.0.1:4789/hook/claude -Body ([Console]::In.ReadToEnd()) -TimeoutSec 1 | Out-Null } catch {} }",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

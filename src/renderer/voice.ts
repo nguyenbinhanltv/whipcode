@@ -1,7 +1,7 @@
-import type { Agent } from '../shared/types';
+import type { Worker } from '../shared/types';
 
 /** Characters talk in beeps, one per syllable, like in old role-playing games. */
-export type Speaker = 'dev' | Agent;
+export type Speaker = 'dev' | Worker;
 export type Line = 'bark' | 'reply' | 'cheer' | 'ask' | 'refuse' | 'thanks';
 
 /** Semitones above the speaker's pitch at the start and end of a beep, and its seconds. */
@@ -23,6 +23,7 @@ export const VOICES: Record<Speaker, Voice> = {
   codex: { pitch: 392, wave: 'square', gain: 0.09 },
   grok: { pitch: 294, wave: 'sawtooth', gain: 0.15 },
   antigravity: { pitch: 622, wave: 'sine', gain: 0.115 },
+  other: { pitch: 440, wave: 'sine', gain: 0.13 },
 };
 
 /** The melodies follow the tones of the Vietnamese lines next to them. */

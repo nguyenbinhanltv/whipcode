@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
+import type { Text } from '../shared/strings';
 import {
   IPC,
   type InitPayload,
@@ -20,7 +21,7 @@ const api: WhipperApi = {
     ipcRenderer.on(IPC.reminder, (_event, payload: OverlayEvent) => listener(payload));
   },
   onAchievement: (listener) => {
-    ipcRenderer.on(IPC.achievement, (_event, title: string) => listener(title));
+    ipcRenderer.on(IPC.achievement, (_event, title: Text) => listener(title));
   },
   recordHit: (combo) => ipcRenderer.send(IPC.recordHit, combo),
   recordCoffee: (endedStrike) => ipcRenderer.send(IPC.recordCoffee, endedStrike),

@@ -16,12 +16,26 @@ and Antigravity are doing: which project, for how long, and whether one is waiti
 
 ## Install it
 
-Download the installer from the [latest release](https://github.com/nguyenbinhanltv/whipcode/releases/latest):
+**Mac with Apple silicon, with [Homebrew](https://brew.sh):**
+
+```bash
+brew tap nguyenbinhanltv/whipcode https://github.com/nguyenbinhanltv/whipcode
+```
+
+```bash
+brew trust --cask nguyenbinhanltv/whipcode/claude-whipper
+```
+
+```bash
+brew install --cask claude-whipper
+```
+
+**Or** download the installer from the [latest release](https://github.com/nguyenbinhanltv/whipcode/releases/latest):
 the `.dmg` for a Mac with Apple silicon, the `.exe` for Windows.
 
 The app is not signed with a paid developer certificate, so the system stops the first launch:
 
-- **macOS:** drag the app to Applications and open it once. When macOS refuses, go to **System Settings >
+- **macOS:** drag the app to Applications (Homebrew has already done that) and open it once. When macOS refuses, go to **System Settings >
   Privacy & Security** and choose **Open Anyway**.
 - **Windows:** choose **More info > Run anyway**.
 
@@ -79,7 +93,11 @@ Run `pnpm dist` on the system you are building for.
   and tells you. Long commands can be fine, so it only tells you once.
 - **The calendar:** a desk lamp at night, hats around Christmas, and áo dài for Tết.
 
-The menu bar (macOS) or system tray (Windows) has the rest:
+Choose **Settings...** in the menu bar (macOS) or system tray (Windows) to change everything in one window: record
+a shortcut, try the weapons, connect agents. The app speaks English and Vietnamese (tiếng Việt), also in the
+speech bubbles, and follows your system until you choose one.
+
+The menu itself has the most used settings:
 
 | Menu            | What is in it                                                                      |
 | --------------- | ---------------------------------------------------------------------------------- |
@@ -87,7 +105,7 @@ The menu bar (macOS) or system tray (Windows) has the rest:
 | Sound           | Volume, beep voices, typing sound (off by default) and quiet hours                 |
 | Look            | Size, opacity, number of desks, always on top, fewer flashes, full-screen apps, screen recording, position |
 | Reminders       | Open questions, and how long a silence may last                                    |
-| Shortcut        | Another key combination, or none                                                   |
+| Shortcut        | A few key combinations, or none                                                    |
 | Connect Agents  | Adds or removes the hooks, see below                                               |
 | Stats           | Whips, coffees and achievements, kept on this computer only                        |
 | Journal         | Time per project, and a switch to turn the journal off                             |
@@ -107,7 +125,7 @@ A bot has the colour and name plate of the agent it is acting out:
 
 | Agent       | Colour | Goes into                           | Hook file                                                |
 | ----------- | ------ | ----------------------------------- | -------------------------------------------------------- |
-| Claude Code | Orange | `~/.claude/settings.json`           | [`claude-hooks-snippet.json`](claude-hooks-snippet.json) |
+| Claude Code | Orange | `~/.claude/settings.json`           | [`claude-hooks-snippet.json`](claude-hooks-snippet.json), on Windows [`hooks/claude-windows.json`](hooks/claude-windows.json) |
 | Codex       | Green  | `~/.codex/hooks.json`               | [`hooks/codex.json`](hooks/codex.json)                   |
 | Grok Build  | Grey   | `~/.grok/hooks/claude-whipper.json` | [`hooks/grok.json`](hooks/grok.json)                     |
 | Antigravity | Blue   | `~/.gemini/config/hooks.json`       | [`hooks/antigravity.json`](hooks/antigravity.json)       |
@@ -155,12 +173,8 @@ The hooks run in the background (`"async": true`, except `SessionEnd`) with a 1-
 failures, so they do not slow Claude Code down or block it when the overlay is closed. Grok also runs the hooks in
 `~/.claude/settings.json`; the check for `GROK_HOOK_EVENT` stops it from being shown as Claude.
 
-On Windows these commands need Git Bash, which Claude Code uses when Git for Windows is installed.
-Without it, use this for every `command` (not tried yet):
-
-```powershell
-try { Invoke-RestMethod -Method Post -Uri http://127.0.0.1:4789/hook/claude -Body ([Console]::In.ReadToEnd()) -TimeoutSec 1 | Out-Null } catch {}
-```
+On Windows, the menu adds [`hooks/claude-windows.json`](hooks/claude-windows.json) instead. There, Claude Code sends
+its events to the overlay itself, so you do not need Git Bash. Only `SessionEnd` runs a command, in PowerShell.
 
 ### Codex
 
@@ -178,21 +192,46 @@ Nothing to approve for hooks in `~/.grok/hooks`. On Windows the commands need Gi
 The same file covers the desktop app, the IDE and the CLI. Antigravity has no hook for approval prompts,
 so the bot only waits for you when the agent asks you a question.
 
-### HTTP API
+### Your own scripts and tools
 
-The server listens on `127.0.0.1` only and refuses requests that come from web pages.
+Any program can have a bot of its own, for example a build, a deployment or another agent. The server listens on
+`127.0.0.1` only and refuses requests that come from web pages.
 
 ```bash
 curl http://127.0.0.1:4789/health
 ```
 
 ```bash
-curl -d '{"state":"working","label":"Refactoring..."}' http://127.0.0.1:4789/event
+curl -d '{"name":"Deploy","project":"shop","state":"working","label":"Uploading..."}' http://127.0.0.1:4789/event
 ```
 
-`state` is `idle`, `working`, `done`, `error` or `whip`. `label` is optional text for the speech
-bubble, cut to 20 characters. `done` and `error` clear by themselves after a few seconds. These events
-are shown as one extra Claude session.
+| Field      | Meaning                                                                                       |
+| ---------- | --------------------------------------------------------------------------------------------- |
+| `state`    | `idle`, `working`, `done`, `error` or `whip`. The only field you have to send                 |
+| `label`    | Text for the speech bubble, up to 20 characters. `Need input!` with `idle` asks for you       |
+| `name`     | Who is reporting, up to 12 characters. `claude`, `codex`, `grok` and `antigravity` get the looks of that agent. Without a name it is Claude |
+| `project`  | Name on the tab of the speech bubble, up to 20 characters                                     |
+| `session`  | Any id, to tell apart several runs of the same program                                        |
+| `activity` | `read` or `web`, for a magnifier or a globe instead of typing                                 |
+| `tasks`    | Such as `{ "done": 2, "total": 5 }`, for the flip chart                                       |
+| `end`      | `true` when the program is finished, so that its bot leaves                                   |
+
+`done` and `error` clear by themselves after a few seconds. This shell function shows how any command goes:
+
+```bash
+tell_bot() {
+  curl -s -m 1 http://127.0.0.1:4789/event > /dev/null \
+    -d "{\"name\":\"${2##*/}\",\"session\":\"$$\",\"state\":\"$1\"}"
+}
+
+watched() {
+  local code=0
+  tell_bot working "$1"
+  "$@" || code=$?
+  if [ $code -eq 0 ]; then tell_bot done "$1"; else tell_bot error "$1"; fi
+  return $code
+}
+```
 
 `POST /hook/<tool>` takes the raw hook JSON of `claude`, `codex`, `grok` or `antigravity` and always
 answers `{}`. If the JSON does not name its event, add it: `/hook/antigravity/Stop`.
@@ -204,14 +243,15 @@ Settings live in `config.json`, created on first launch:
 - macOS: `~/Library/Application Support/claude-whipper/config.json`
 - Windows: `%APPDATA%\claude-whipper\config.json`
 
-**Edit Settings File...** in the menu opens it. Quit the app before you save your changes, because it
-writes the file too, then start it again. A value it does not understand counts as the default.
+**Settings...** in the menu covers all of it but the port, and has a button that opens the file. Quit the app before
+you save changes to the file, because it writes the file too, then start it again. A value it does not understand counts as the default.
 
 | Key               | Values                                                                                |
 | ----------------- | ------------------------------------------------------------------------------------- |
 | `port`            | The hook server's port. `CLAUDE_WHIPPER_PORT` wins over it.                           |
 | `hotkey`          | An [Electron accelerator](https://www.electronjs.org/docs/latest/tutorial/keyboard-shortcuts), such as `CommandOrControl+Alt+K`, or `""` for none |
 | `quietHours`      | `{ "from": "22:00", "to": "07:00" }`, or `null`                                       |
+| `language`        | `en`, `vi`, or `null` to follow the system                                            |
 | `opacity`         | 20 to 100                                                                             |
 | `size`            | `small`, `medium` or `large`                                                          |
 | `weapon`          | `whip`, `feather`, `keyboard` or `fish`                                               |
@@ -231,13 +271,15 @@ To use your own characters, see [`assets/README.md`](assets/README.md).
 ## Code map
 
 - `src/main/`: window, tray, hotkey, hook server and settings. `agent-hooks.ts` translates each agent's
-  hooks, `hook-installer.ts` writes them, `reminders.ts`, `journal.ts` and `stats.ts` do what their names say
-- `src/preload/`: the only bridge between the two sides
+  hooks, `hook-installer.ts` writes them, `settings-window.ts` and `dialogs.ts` talk to you, `reminders.ts`, `journal.ts` and `stats.ts` do what their names say
+- `src/preload/`: the only bridges between the two sides, one for each window
 - `src/renderer/`: `scene.ts` (brings everything together), `agents.ts` (which session gets a desk), `desk.ts`
   (a bot and its desk), `whip.ts` (the whip and its curve), `stage.ts` (positions), `bubble.ts`, `sprites.ts` and
   `props.ts` (art), `seasons.ts` (outfits), `temper.ts` (strikes), `particles.ts`, `audio.ts` (sounds),
-  `voice.ts` (beep voices), `chatter.ts` (who speaks when), `font.ts`, and `app.ts` (startup, mouse handling)
-- `src/shared/types.ts`: the types and IPC channel names both sides use
+  `voice.ts` (beep voices), `chatter.ts` (who speaks when), `font.ts`, `app.ts` (startup, mouse handling) and `settings.ts` (the settings window)
+- `src/shared/`: `types.ts` (types and IPC channel names both sides use), `strings.ts` (every text, with its
+  translation) and `letters.ts` (what the pixel font can draw)
+- `Casks/` and `packaging/`: written by `scripts/packages.mjs` after each release
 
 There are no runtime dependencies. All art, icons and sounds are generated in code.
 

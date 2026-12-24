@@ -74,3 +74,37 @@ jobs:
             gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --notes-file notes.md || true
           shopt -s nullglob
           gh release upload "$tag" release/*.dmg release/*.exe --clobber
+
+  # Points Homebrew and winget to the new installers, then installs with Homebrew as a user would.
+  packages:
+    needs: installers
+    runs-on: macos-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Write the package files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git show "$GITHUB_SHA:package.json" > "$RUNNER_TEMP/package.json"
+          version="$(node -p 'require(process.argv[1]).version' "$RUNNER_TEMP/package.json")"
+          node scripts/packages.mjs "$version"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add Casks packaging
+          git diff --cached --quiet || git commit -m "Point Homebrew and winget to $version"
+          git push
+      - name: Install with Homebrew
+        run: |
+          brew tap nguyenbinhanltv/whipcode "$PWD"
+          brew trust --cask nguyenbinhanltv/whipcode/claude-whipper
+          brew install --cask claude-whipper
+          codesign --verify --deep --strict "/Applications/Claude Whipper.app"

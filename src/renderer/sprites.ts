@@ -1,4 +1,4 @@
-import type { Agent } from '../shared/types';
+import type { Worker } from '../shared/types';
 import type { Outfit } from './seasons';
 
 /**
@@ -388,11 +388,12 @@ function drawDevFrame(look: DevLook, rect: Rect, name: DevAnimation, frame: numb
 }
 
 /** Body colours per agent. `body` also paints the name plate. */
-export const BOT_COLORS: Record<Agent, { body: string; light: string; dark: string }> = {
+export const BOT_COLORS: Record<Worker, { body: string; light: string; dark: string }> = {
   claude: { body: '#e07a4b', light: '#f59a6c', dark: '#b9572f' },
   codex: { body: '#2f9e86', light: '#57c4a9', dark: '#1e7261' },
   grok: { body: '#5a6072', light: '#7f869b', dark: '#3e4354' },
   antigravity: { body: '#4b7bec', light: '#7ca2ff', dark: '#2f56b5' },
+  other: { body: '#8a5cc2', light: '#b48ae6', dark: '#653f96' },
 };
 
 const BOT = {
@@ -405,7 +406,7 @@ const BOT = {
 };
 
 function drawBotFrame(
-  agent: Agent,
+  agent: Worker,
   outfit: Outfit,
   rect: Rect,
   name: BotAnimation,
@@ -576,7 +577,7 @@ export function drawDevSheet(look: DevLook): HTMLCanvasElement {
   return renderSheet(DEV_LAYOUT, (rect, name, frame) => drawDevFrame(look, rect, name, frame));
 }
 
-export function drawBotSheet(agent: Agent, outfit: Outfit): HTMLCanvasElement {
+export function drawBotSheet(agent: Worker, outfit: Outfit): HTMLCanvasElement {
   return renderSheet(BOT_LAYOUT, (rect, name, frame) =>
     drawBotFrame(agent, outfit, rect, name, frame),
   );

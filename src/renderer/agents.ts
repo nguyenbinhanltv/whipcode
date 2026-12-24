@@ -1,6 +1,6 @@
 import type {
   Activity,
-  Agent,
+  Worker,
   Mark,
   OverlayEvent,
   Problem,
@@ -12,8 +12,10 @@ export type BaseState = Exclude<WhipperState, 'whip'>;
 
 /** What one session, or one subagent of it, is doing. */
 export interface AgentStatus {
-  readonly agent: Agent;
+  readonly agent: Worker;
   readonly session: string;
+  /** What it calls itself, unless it is one of the known agents. */
+  readonly name: string | null;
   readonly project: string | null;
   readonly canOpen: boolean;
   readonly mark: Mark | null;
@@ -61,9 +63,10 @@ const HOLD = 4;
 /** More than any other rank, so a pinned session never has to give up its seat. */
 const PINNED = 5;
 
-const blank = (agent: Agent, session: string, now: number): Slot => ({
+const blank = (agent: Worker, session: string, now: number): Slot => ({
   agent,
   session,
+  name: null,
   project: null,
   canOpen: false,
   mark: null,
@@ -156,6 +159,7 @@ export class AgentBoard {
       slot = owner.helpers.get(event.session) ?? blank(agent, event.session, now);
       owner.helpers.set(event.session, slot);
     }
+    owner.name = event.name ?? owner.name;
     owner.project = project ?? owner.project;
     owner.canOpen = event.canOpen ?? owner.canOpen;
     owner.tasks = tasks ?? null;
@@ -182,7 +186,7 @@ export class AgentBoard {
   }
 
   /** Pins a session, mutes it, or neither. */
-  mark(agent: Agent, session: string, mark: Mark | null): void {
+  mark(agent: Worker, session: string, mark: Mark | null): void {
     const slot = this.slots.get(`${agent}/${session}`);
     if (!slot) return;
     slot.mark = mark;

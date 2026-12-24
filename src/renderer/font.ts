@@ -1,4 +1,6 @@
-/** Monospace 5x7 pixel font for printable ASCII. Each glyph is 5 columns, low bit on top. */
+import { ACCENTS, decompose, letters } from '../shared/letters';
+
+/** Monospace 5x7 pixel font for printable ASCII, to which accents are added. Each glyph is 5 columns, low bit on top. */
 const GLYPHS =
   '0000000000 00005f0000 0007000700 147f147f14 242a7f2a12 2313086462 3649562050 0008070300 ' +
   '001c224100 0041221c00 2a1c7f1c2a 08083e0808 0080703000 0808080808 0000606000 2010080402 ' +
@@ -20,8 +22,57 @@ const COLUMNS = GLYPHS.split(' ').map((hex) =>
 /** Horizontal advance per character: 5 columns plus 1 of spacing. */
 export const CHAR_ADVANCE = 6;
 
+/** Accents on a letter as wide as a glyph, two rows high. */
+const ABOVE: Record<string, readonly [string, string]> = {
+  [ACCENTS.grave]: ['.#...', '..#..'],
+  [ACCENTS.acute]: ['...#.', '..#..'],
+  [ACCENTS.circumflex]: ['..#..', '.#.#.'],
+  [ACCENTS.tilde]: ['.#..#', '#.##.'],
+  [ACCENTS.breve]: ['.#.#.', '..#..'],
+  [ACCENTS.dots]: ['.#.#.', '.....'],
+  [ACCENTS.hook]: ['.###.', '...#.'],
+};
+
+type Dot = readonly [column: number, row: number];
+
+/** The pixels of a character. Accents of tall letters have negative rows. */
+function dotsOf(char: string): Dot[] {
+  const known = GLYPH_CACHE.get(char);
+  if (known) return known;
+  const { base, accents } = decompose(char);
+  const plain = { đ: 'd', Đ: 'D' }[base] ?? base;
+  let dots: Dot[] = [];
+  COLUMNS[plain.charCodeAt(0) - 0x20]?.forEach((bits, column) => {
+    for (let row = 0; row < 8; row++) if (bits & (1 << row)) dots.push([column, row]);
+  });
+  if (base === 'đ') dots.push([2, 1], [3, 1], [5, 1]);
+  if (base === 'Đ') dots.push([-1, 3], [1, 3], [2, 3]);
+  if (accents.includes(ACCENTS.horn)) dots.push([5, 1], [5, 2]);
+  if (accents.includes(ACCENTS.dotBelow)) dots.push([2, 8]);
+  const above = accents.flatMap((accent) => (ABOVE[accent] ? [ABOVE[accent]] : []));
+  if (above.length > 0 && base === 'i') dots = dots.filter(([, row]) => row > 1);
+  // Small letters leave two rows free above them.
+  let bottom = /^[aceimnorsuvwxyz]$/.test(base) ? 2 : -1;
+  for (const rows of above) {
+    rows.forEach((row, i) => {
+      [...row].forEach((dot, column) => {
+        if (dot === '#') dots.push([column, bottom - 2 + i]);
+      });
+    });
+    bottom -= 2;
+  }
+  GLYPH_CACHE.set(char, dots);
+  return dots;
+}
+const GLYPH_CACHE = new Map<string, Dot[]>();
+
 export function textWidth(text: string): number {
-  return Math.max(0, text.length * CHAR_ADVANCE - 1);
+  return Math.max(0, letters(text).length * CHAR_ADVANCE - 1);
+}
+
+/** How many rows accents stick out above the letters. */
+export function textRise(text: string): number {
+  return Math.max(0, ...letters(text).flatMap((char) => dotsOf(char).map(([, row]) => -row)));
 }
 
 export function drawText(
@@ -32,14 +83,11 @@ export function drawText(
   color: string,
 ): void {
   ctx.fillStyle = color;
-  for (let i = 0; i < text.length; i++) {
-    const columns = COLUMNS[text.charCodeAt(i) - 0x20];
-    columns?.forEach((bits, col) => {
-      for (let row = 0; row < 8; row++) {
-        if (bits & (1 << row)) ctx.fillRect(x + i * CHAR_ADVANCE + col, y + row, 1, 1);
-      }
-    });
-  }
+  letters(text).forEach((char, i) => {
+    for (const [column, row] of dotsOf(char)) {
+      ctx.fillRect(x + i * CHAR_ADVANCE + column, y + row, 1, 1);
+    }
+  });
 }
 
 /** Text with a one-pixel outline, readable over any wallpaper. */

@@ -57,10 +57,16 @@ recording.
 3. If its events or tools have new names, map them in `src/main/agent-hooks.ts` and add tests for them.
 4. Add it to the tables in the README, and say whether you tried it in the real agent.
 
+## Add or change a text
+
+Texts are in `src/shared/strings.ts`, in English with their translation. `pnpm typecheck` refuses a text that is not in
+that list. Texts for speech bubbles should be short: 17 characters fit on every desk.
+
 ## Make a release
 
 1. Change `version` in `package.json` and add a section to [`CHANGELOG.md`](CHANGELOG.md).
-2. Push a tag with the same version, such as `v0.3.0`. GitHub builds the installers and adds them to the release.
+2. Push a tag with the same version, such as `v0.3.0`. GitHub builds the installers, adds them to the release
+   and commits the new Homebrew and winget files to `main`, so pull before you go on.
 
 ## Licence
 

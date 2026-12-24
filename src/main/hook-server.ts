@@ -2,11 +2,16 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import {
   AGENTS,
   MAX_LABEL_LENGTH,
+  MAX_NAME_LENGTH,
   WHIPPER_STATES,
+  ACTIVITIES,
+  type Activity,
   type Agent,
   type OverlayEvent,
+  type TaskCount,
   type WhipperState,
 } from '../shared/types';
+import { drawable } from '../shared/letters';
 import { AgentHooks } from './agent-hooks';
 
 const HOST = '127.0.0.1';
@@ -31,19 +36,34 @@ class HttpError extends Error {
   }
 }
 
-/** Reduces a label to what the pixel font can draw: printable ASCII, no accents. */
-export function cleanLabel(label: string): string {
-  return label
-    .replace(/[đĐ]/g, (c) => (c === 'đ' ? 'd' : 'D'))
-    .replace(/…/g, '...')
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .replace(/\s+/g, ' ')
-    .replace(/[^\x20-\x7e]/gu, '?')
-    .trim()
-    .slice(0, MAX_LABEL_LENGTH);
+const MAX_SESSION = 100;
+const MAX_PROJECT = 20;
+const MAX_TASKS = 9999;
+
+/** Without accents, for the small capitals on plates and tabs. */
+const plain = (text: string): string =>
+  text.replace(/[đĐ]/g, (char) => (char === 'đ' ? 'd' : 'D')).normalize('NFD').replace(/\p{M}/gu, '');
+
+/** An optional string field, limited to what the pixel font can draw. */
+function field(data: Record<string, unknown>, key: string, limit: number): string {
+  const value = data[key];
+  if (value === undefined || value === null) return '';
+  if (typeof value !== 'string') throw new HttpError(400, `${key} must be a string`);
+  return drawable(value, limit);
 }
 
+function parseTasks(value: unknown): TaskCount | null {
+  if (value === undefined || value === null) return null;
+  const { done, total } = Object(value) as Record<string, unknown>;
+  const valid = (count: unknown): count is number =>
+    Number.isInteger(count) && (count as number) >= 0 && (count as number) <= MAX_TASKS;
+  if (!valid(done) || !valid(total) || total === 0 || done > total) {
+    throw new HttpError(400, 'tasks must be like { "done": 3, "total": 7 }');
+  }
+  return { done, total };
+}
+
+/** What any program can report about itself. Without a name it counts as Claude. */
 export function parseEvent(body: string): OverlayEvent {
   let raw: unknown;
   try {
@@ -52,16 +72,32 @@ export function parseEvent(body: string): OverlayEvent {
     throw new HttpError(400, 'body must be valid JSON');
   }
   if (typeof raw !== 'object' || raw === null) throw new HttpError(400, 'body must be an object');
-  const { state, label } = raw as Record<string, unknown>;
+  const data = raw as Record<string, unknown>;
+  const { state, activity, end } = data;
   if (!WHIPPER_STATES.includes(state as WhipperState)) {
     throw new HttpError(400, `state must be one of: ${WHIPPER_STATES.join(', ')}`);
   }
-  if (label !== undefined && typeof label !== 'string') {
-    throw new HttpError(400, 'label must be a string');
+  if (activity !== undefined && !ACTIVITIES.includes(activity as Activity)) {
+    throw new HttpError(400, `activity must be one of: ${ACTIVITIES.join(', ')}`);
   }
-  const cleaned = label === undefined ? '' : cleanLabel(label);
-  const event = { agent: 'claude', session: '', state: state as WhipperState } as const;
-  return cleaned ? { ...event, label: cleaned } : event;
+  const label = field(data, 'label', MAX_LABEL_LENGTH);
+  const name = plain(field(data, 'name', MAX_NAME_LENGTH));
+  const project = plain(field(data, 'project', MAX_PROJECT));
+  // A slash would make it a subagent of another session.
+  const session = field(data, 'session', MAX_SESSION).replaceAll('/', '_');
+  const tasks = parseTasks(data['tasks']);
+  const agent = name === '' ? 'claude' : (AGENTS.find((one) => one === name.toLowerCase()) ?? 'other');
+  return {
+    agent,
+    session: agent === 'other' ? `${name.replaceAll('/', '_')}:${session}` : session,
+    state: state as WhipperState,
+    ...(agent === 'other' ? { name } : {}),
+    ...(label ? { label } : {}),
+    ...(project ? { project } : {}),
+    ...(activity ? { activity: activity as Activity } : {}),
+    ...(tasks ? { tasks } : {}),
+    ...(end === true ? { gone: true } : {}),
+  };
 }
 
 async function readBody(req: IncomingMessage, limit: number): Promise<string> {
@@ -108,9 +144,11 @@ async function route(
   if (agent !== undefined) {
     if (!AGENTS.includes(agent as Agent)) throw new HttpError(404, 'unknown tool');
     if (req.method !== 'POST') throw new HttpError(405, 'use POST');
-    const { 'x-host-app': header } = req.headers;
+    const { 'x-host-app': header, 'x-grok-hook-event': grok } = req.headers;
     const hostApp = typeof header === 'string' ? header : undefined;
     const body = await readBody(req, MAX_HOOK_BYTES);
+    // Grok runs Claude's hooks as well as its own.
+    if (agent === 'claude' && grok) return send(res, 200, {});
     for (const event of hooks.read(agent as Agent, eventName, body)) onEvent(event, hostApp);
     return send(res, 200, {});
   }

@@ -1,4 +1,6 @@
-import { MAX_LABEL_LENGTH, MIN_SCENE_WIDTH, type Agent } from '../shared/types';
+import { MIN_SCENE_WIDTH, type Worker } from '../shared/types';
+import { letters } from '../shared/letters';
+import { roughTime, say, sayLabel, type Language, type Text } from '../shared/strings';
 import type { AgentStatus } from './agents';
 import { drawBubble, type Rect } from './bubble';
 import { drawOutlinedText, drawSmallText, smallTextWidth } from './font';
@@ -24,7 +26,7 @@ import {
 } from './sprites';
 import { BOT_POS, BOT_X, DESK_TOP, GROUND, INK, STRIKE, box, drawShadow, type Ctx } from './stage';
 import { Temper } from './temper';
-import { clockTime, roughTime } from './time';
+import { clockTime } from './time';
 
 const PANIC = 0.55;
 const OVERDRIVE = 3;
@@ -44,7 +46,7 @@ const KEYS = { x: 108, y: 82, columns: 11, rows: 2 };
 
 export interface Sheets {
   dev: SpriteSheet<DevAnimation>;
-  bots: Record<Agent, SpriteSheet<BotAnimation>>;
+  bots: Record<Worker, SpriteSheet<BotAnimation>>;
 }
 
 /** What all desks have in common. */
@@ -56,6 +58,7 @@ export interface Room {
   readonly outfit: Outfit;
   readonly dark: boolean;
   readonly calm: boolean;
+  readonly language: Language;
   /** Minutes without news before a busy session counts as silent, or 0 for never. */
   readonly silenceAfter: number;
   readonly overclocked: boolean;
@@ -75,19 +78,25 @@ export const isSilent = ({ state, heard }: AgentStatus, room: Room): boolean =>
 
 /** `Running... 2:14`, `Allow Bash?`, `Done in 4m!`, or null when there is nothing to say. */
 export function describe(status: AgentStatus, room: Room, timed = true): string | null {
-  const { state, label, turnSince, took, helpers } = status;
+  const { state, turnSince, took, helpers } = status;
+  const { language } = room;
+  const label = status.label === null ? null : sayLabel(language, status.label);
+  const rough = (seconds: number): string => roughTime(language, seconds);
   if (state === 'done') {
-    return label ?? (took !== null && took >= TIMED_FROM ? `Done in ${roughTime(took)}!` : null);
+    if (label !== null || took === null || took < TIMED_FROM) return label;
+    return say(language, 'Done in {0}!', rough(took));
   }
   if (state === 'idle' && label === null && helpers.length > 0) {
-    return helpers.length === 1 ? '1 helper at work' : `${helpers.length} helpers`;
+    if (helpers.length === 1) return say(language, '1 helper at work');
+    return say(language, '{0} helpers', helpers.length);
   }
   if (state !== 'working') return label;
-  if (isSilent(status, room)) return `No news for ${roughTime(room.since(status.heard))}`;
-  const work =
-    label ?? WORK_LABELS[Math.floor(room.time / WORK_LABEL_FOR) % WORK_LABELS.length] ?? '';
+  if (isSilent(status, room)) {
+    return say(language, 'No news for {0}', rough(room.since(status.heard)));
+  }
+  const usual = WORK_LABELS[Math.floor(room.time / WORK_LABEL_FOR) % WORK_LABELS.length];
+  const text = label ?? say(language, usual ?? WORK_LABELS[0]);
   const seconds = turnSince === null ? 0 : room.since(turnSince);
-  const text = work.slice(0, MAX_LABEL_LENGTH);
   return timed && seconds >= TIMED_FROM ? `${text} ${clockTime(seconds)}` : text;
 }
 
@@ -97,7 +106,7 @@ export class Desk {
   /** Null while nobody sits here. */
   status: AgentStatus | null = null;
   /** The costume drawn last, to notice when another agent sits down. */
-  agent: Agent = 'claude';
+  agent: Worker = 'claude';
 
   private panic = 0;
   private overdrive = 0;
@@ -138,8 +147,8 @@ export class Desk {
     }
   }
 
-  say(text: string): void {
-    this.remark = { text, left: REMARK_FOR };
+  private say(text: Text): void {
+    this.remark = { text: say(this.room.language, text), left: REMARK_FOR };
   }
 
   /** A weapon lands here. */
@@ -274,11 +283,12 @@ export class Desk {
   }
 
   private text(status: AgentStatus, timed: boolean): string | null {
+    const { room } = this;
     if (this.panic > 0) return null;
     const { state, label } = status;
     // Nothing may cover a question that is waiting for you.
     if (this.remark.left > 0 && !(state === 'idle' && label)) return this.remark.text;
-    return describe(status, this.room, timed) ?? (this.overdrive > 0 ? 'On it!!' : null);
+    return describe(status, room, timed) ?? (this.overdrive > 0 ? say(room.language, 'On it!!') : null);
   }
 
   // -- Drawing --------------------------------------------------------------
@@ -294,7 +304,7 @@ export class Desk {
     }
     if (room.dark) drawLamp(ctx);
     else if (room.outfit === 'tet') drawBlossom(ctx);
-    this.drawTable(ctx);
+    this.drawTable(ctx, status.name ?? this.agent);
     this.drawBot(ctx, status);
     this.drawSituation(ctx, status);
     if (this.temper.onStrike) drawStrikeSign(ctx, room.time);
@@ -317,14 +327,14 @@ export class Desk {
     if (!status || !text) return;
     this.bubble = drawBubble(
       ctx,
-      { ...status, text: crowded ? text.slice(0, MAX_SIDE_TEXT) : text },
+      { ...status, text: crowded ? letters(text).slice(0, MAX_SIDE_TEXT).join('') : text },
       this.offset + BOT_X - 2,
       MIN_SCENE_WIDTH - 3,
       this.room.time,
     );
   }
 
-  private drawTable(ctx: Ctx): void {
+  private drawTable(ctx: Ctx, title: string): void {
     box(ctx, 93, DESK_TOP - 1, 62, 13, INK);
     box(ctx, 95, 90, 7, 7, INK);
     box(ctx, 146, 90, 7, 7, INK);
@@ -335,7 +345,7 @@ export class Desk {
     box(ctx, 94, 88, 60, 3, '#8f5d3c');
 
     // Name plate hanging between the desk legs.
-    const name = this.agent.toUpperCase();
+    const name = title.toUpperCase();
     const plate = smallTextWidth(name) + 6;
     const left = BOT_X - Math.floor(plate / 2);
     box(ctx, left - 1, 88, plate + 2, 10, INK);

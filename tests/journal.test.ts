@@ -25,7 +25,7 @@ function setup(content?: string) {
     enable: (value: boolean): void => void (on = value),
     say: (session: string, state: OverlayEvent['state'], more: Partial<OverlayEvent> = {}): void =>
       journal.hear({ agent: 'claude', session, state, project: 'shop', ...more }),
-    today: (): string[] => journal.report().find(({ title }) => title === 'Today')?.lines ?? [],
+    today: (): string[] => journal.report('en').find(({ title }) => title === 'Today')?.lines ?? [],
   };
 }
 
@@ -46,7 +46,7 @@ test('work and waiting are counted per project', () => {
   pass(300);
   assert.deepEqual(today(), ['shop: 17m, waited 4m for you', 'blog: 2m']);
   journal.clear();
-  assert.deepEqual(journal.report(), []);
+  assert.deepEqual(journal.report('en'), []);
 });
 
 test('looking at the journal does not stretch a silence', () => {

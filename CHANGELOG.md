@@ -2,6 +2,22 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.5.0] - 2026-12-24
+
+### Added
+
+- **Settings...** opens a window with every setting, where you can record a shortcut and try the weapons
+- Vietnamese: menu, dialogs, notifications and speech bubbles, with all accents in the pixel font. The app follows
+  your system, or choose a language in the settings
+- Scripts, builds and other agents can have a bot of their own through `POST /event`, with a name, project, session,
+  tasks and activity
+- Install with Homebrew on a Mac. Manifests for winget are ready in `packaging/winget`
+
+### Changed
+
+- On Windows, the Claude Code hooks no longer need Git Bash. Choose **Connect Agents** to update them
+- Labels of your own events keep Vietnamese letters
+
 ## [0.4.0] - 2026-12-24
 
 ### Added
@@ -79,6 +95,7 @@ Not published as a release.
 - A local hook server that follows Claude Code, Codex, Grok Build and Antigravity, with one state per session
 - Generated sounds and beep voices
 
+[0.5.0]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.5.0
 [0.4.0]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.4.0
 [0.3.0]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.3.0
 [0.2.0]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.2.0

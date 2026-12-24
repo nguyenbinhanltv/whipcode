@@ -1,15 +1,16 @@
 import {
-  AGENTS,
   MARKS,
   MIN_SCENE_WIDTH,
   SCENE_HEIGHT,
-  type Agent,
+  WORKERS,
+  type Worker,
   type Mark,
   type OverlayEvent,
   type OverlaySettings,
   type SpriteSources,
   type WhipperApi,
 } from '../shared/types';
+import { say, type Language, type Text } from '../shared/strings';
 import { Sfx } from './audio';
 import { Scene, type SessionRow, type Sheets } from './scene';
 import { isDark, outfitFor, type Outfit } from './seasons';
@@ -45,6 +46,14 @@ const HIT_ALPHA = 128;
 /** How far the dev's clickable area reaches from the edge of the screen, in art pixels. */
 const DEV_REACH = 96;
 
+const BUTTON_TITLES: Record<string, Text> = {
+  drag: 'Drag to move',
+  whip: 'Whip the bot',
+  coffee: 'Bring the bot a coffee',
+  mute: 'Mute',
+  hide: 'Hide (show again from the tray)',
+};
+
 function byId<T extends HTMLElement>(id: string, type: new () => T): T {
   const element = document.getElementById(id);
   if (!(element instanceof type)) throw new Error(`missing #${id}`);
@@ -78,7 +87,7 @@ function sceneContext(): CanvasRenderingContext2D {
   return context;
 }
 
-const MARK_ICONS: Record<Mark, { path: string; on: string; off: string }> = {
+const MARK_ICONS: Record<Mark, { path: string; on: Text; off: Text }> = {
   pinned: {
     path: 'M3 0h3v1h-1v3h2v1h-2v4h-1v-4h-2v-1h2v-3h-1z',
     on: 'Let go of this session',
@@ -91,13 +100,13 @@ const MARK_ICONS: Record<Mark, { path: string; on: string; off: string }> = {
   },
 };
 
-function markButton(mark: Mark, on: boolean): HTMLButtonElement {
+function markButton(mark: Mark, on: boolean, language: Language): HTMLButtonElement {
   const icon = MARK_ICONS[mark];
   const button = document.createElement('button');
   button.type = 'button';
   button.dataset['mark'] = mark;
   button.classList.toggle('on', on);
-  button.title = on ? icon.on : icon.off;
+  button.title = say(language, on ? icon.on : icon.off);
   button.setAttribute('aria-label', button.title);
   button.setAttribute('aria-pressed', String(on));
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -206,14 +215,14 @@ function wireMouse(
       dot.style.background = BOT_COLORS[row.agent].light;
       const text = document.createElement('span');
       text.textContent = `${row.name}: ${row.text}`;
-      if (row.canOpen) text.title = 'Click to open its app';
-      item.append(dot, text, ...MARKS.map((mark) => markButton(mark, row.mark === mark)));
+      if (row.canOpen) text.title = say(scene.language, 'Click to open its app');
+      item.append(dot, text, ...MARKS.map((mark) => markButton(mark, row.mark === mark, scene.language)));
       return item;
     });
     const hidden = sessions.length - items.length;
     if (hidden > 0) {
       const more = document.createElement('li');
-      more.textContent = `and ${hidden} more`;
+      more.textContent = say(scene.language, 'and {0} more', hidden);
       items.push(more);
     }
     sessionList.replaceChildren(...items);
@@ -314,14 +323,14 @@ function wireMouse(
 
 async function loadSheets(sources: SpriteSources, look: DevLook): Promise<Sheets> {
   const bots = await Promise.all(
-    AGENTS.map(async (agent) => [
+    WORKERS.map(async (agent) => [
       agent,
       await loadSheet(sources[agent], BOT_LAYOUT, () => drawBotSheet(agent, look.outfit)),
     ]),
   );
   return {
     dev: await loadSheet(sources.dev, DEV_LAYOUT, () => drawDevSheet(look)),
-    bots: Object.fromEntries(bots) as Record<Agent, SpriteSheet<BotAnimation>>,
+    bots: Object.fromEntries(bots) as Record<Worker, SpriteSheet<BotAnimation>>,
   };
 }
 
@@ -335,11 +344,12 @@ async function start(): Promise<void> {
   api.onEvent((event) => deliver(event));
   const showSound = (next: OverlaySettings): void => {
     sfx.configure(next);
-    const { muted } = next;
-    muteButton.classList.toggle('off', muted);
-    const title = muted ? 'Unmute' : 'Mute';
-    muteButton.title = title;
-    muteButton.setAttribute('aria-label', title);
+    muteButton.classList.toggle('off', next.muted);
+    for (const [button, text] of Object.entries(BUTTON_TITLES)) {
+      const title = say(next.language, button === 'mute' && next.muted ? 'Unmute' : text);
+      byId(button, HTMLButtonElement).title = title;
+      byId(button, HTMLButtonElement).setAttribute('aria-label', title);
+    }
   };
   let latest: OverlaySettings | null = null;
   let applySettings = (next: OverlaySettings): void => void (latest = next);
@@ -363,6 +373,7 @@ async function start(): Promise<void> {
   await dress();
   const stillness = window.matchMedia('(prefers-reduced-motion: reduce)');
   const showLess = (): void => {
+    scene.language = current.language;
     scene.deskLimit = current.desks;
     scene.calm = current.reduceMotion || stillness.matches;
     scene.silenceAfter = current.silenceAfter;

@@ -1,11 +1,12 @@
 import {
   MIN_SCENE_WIDTH,
   SCENE_HEIGHT,
-  type Agent,
+  type Worker,
   type Mark,
   type OverlayEvent,
   type Weapon,
 } from '../shared/types';
+import { say, type Language, type Text } from '../shared/strings';
 import { AgentBoard, type AgentStatus, type BaseState } from './agents';
 import type { Sfx } from './audio';
 import { Chatter } from './chatter';
@@ -37,7 +38,7 @@ const AISLE = 60;
 
 /** One line in the list of sessions. */
 export interface SessionRow {
-  agent: Agent;
+  agent: Worker;
   session: string;
   name: string;
   text: string;
@@ -79,6 +80,7 @@ export class Scene implements Room {
   outfit: Outfit = 'plain';
   dark = false;
   calm = false;
+  language: Language = 'en';
   silenceAfter = 5;
 
   constructor(
@@ -122,9 +124,9 @@ export class Scene implements Room {
   }
 
   private row(status: AgentStatus): SessionRow {
-    const { agent, session, canOpen, mark, project } = status;
-    const text = describe(status, this) ?? (status.state === 'idle' ? 'resting' : status.state);
-    return { agent, session, canOpen, mark, name: project ?? agent, text };
+    const { agent, session, canOpen, mark, name, project } = status;
+    const text = describe(status, this) ?? say(this.language, status.state === 'idle' ? 'resting' : status.state);
+    return { agent, session, canOpen, mark, name: project ?? name ?? agent, text };
   }
 
   mark(row: SessionRow, mark: Mark | null): void {
@@ -202,8 +204,8 @@ export class Scene implements Room {
     this.events.coffee(ended);
   }
 
-  celebrate(title: string): void {
-    this.banner = { title, left: BANNER_FOR };
+  celebrate(title: Text): void {
+    this.banner = { title: say(this.language, title), left: BANNER_FOR };
     this.sfx.unlock();
   }
 

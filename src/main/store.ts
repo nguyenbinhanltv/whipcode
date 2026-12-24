@@ -4,11 +4,12 @@ import {
   SCENE_SCALES,
   VOLUMES,
   WEAPONS,
-  type OverlaySettings,
+  type Preferences,
   type Size,
 } from '../shared/types';
+import { LANGUAGES } from '../shared/strings';
 import { writeJson } from './json-file';
-import { parseQuietHours, type QuietHours } from './quiet-hours';
+import { parseQuietHours } from './quiet-hours';
 
 export const DEFAULT_PORT = 4789;
 export const DEFAULT_HOTKEY = 'CommandOrControl+Shift+W';
@@ -21,28 +22,15 @@ type Flag = {
   [K in keyof StoreData]: StoreData[K] extends boolean ? K : never;
 }[keyof StoreData];
 
-export interface StoreData extends Omit<OverlaySettings, 'quiet'> {
+export interface StoreData extends Preferences {
   port: number;
-  /** An Electron accelerator, or empty for none. */
-  hotkey: string;
-  quietHours: QuietHours | null;
-  size: Size;
-  /** Percent. */
-  opacity: number;
-  hideFromCapture: boolean;
-  /** Stay out of the way of full-screen apps. Only macOS can do this. */
-  hideOverFullScreen: boolean;
-  alwaysOnTop: boolean;
-  /** Bring open questions up again after a while. */
-  remindQuestions: boolean;
-  /** Note down how long agents worked and waited, per project. */
-  journal: boolean;
   /** Top-left corner of the overlay, or null while it sits at the bottom of the main display. */
   position: { x: number; y: number } | null;
 }
 
 const DEFAULTS: StoreData = {
   port: DEFAULT_PORT,
+  language: null,
   muted: false,
   volume: 'medium',
   voice: true,
@@ -84,6 +72,7 @@ function parse(raw: unknown): StoreData {
   };
   return {
     port: isValidPort(data['port']) ? data['port'] : DEFAULTS.port,
+    language: oneOf<StoreData['language']>(LANGUAGES, data['language'], null),
     muted: flag('muted'),
     volume: oneOf(VOLUMES, data['volume'], DEFAULTS.volume),
     voice: flag('voice'),
@@ -141,6 +130,14 @@ export class Store {
   update(change: Partial<StoreData>): void {
     this.data = { ...this.data, ...change };
     this.write();
+  }
+
+  /** Keeps what makes sense of changes that come from outside. */
+  accept(changes: unknown): Partial<StoreData> {
+    if (typeof changes !== 'object' || changes === null) return {};
+    const parsed = parse({ ...this.data, ...changes });
+    const { port: _port, position: _position, ...rest } = parsed;
+    return Object.fromEntries(Object.entries(rest).filter(([key]) => key in changes));
   }
 
   private write(): void {

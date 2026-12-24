@@ -6,10 +6,22 @@ import {
   type MenuItemConstructorOptions,
   type NativeImage,
 } from 'electron';
-import { AGENTS, MAX_DESKS, VOLUMES, WEAPONS, type Agent } from '../shared/types';
-import { TARGETS, type HookStatus } from './hook-installer';
+import type { Text } from '../shared/strings';
+import {
+  AGENTS,
+  MAX_DESKS,
+  VOLUMES,
+  WEAPONS,
+  type Agent,
+  type HookStatus,
+  type QuietHours,
+  type Size,
+  type Volume,
+  type Weapon,
+} from '../shared/types';
+import type { Say } from './dialogs';
+import { TARGETS } from './hook-installer';
 import type { JournalReport } from './journal';
-import type { QuietHours } from './quiet-hours';
 import { DEFAULT_HOTKEY, OPACITIES, SILENCES, SIZES, type StoreData } from './store';
 
 /** `#` body, `o` face, `.` empty. Drawn in code so the app ships without image files. */
@@ -73,6 +85,7 @@ function trayImage(): NativeImage {
 }
 
 export interface TrayState {
+  say: Say;
   visible: boolean;
   settings: StoreData;
   /** It is a quiet hour right now. */
@@ -81,7 +94,7 @@ export interface TrayState {
   hookStatus: string;
   hotkeyActive: boolean;
   hooks: Record<Agent, HookStatus>;
-  stats: { lines: string[]; unlocked: string[]; locked: { title: string; how: string }[] };
+  stats: { lines: string[]; unlocked: Text[]; locked: { title: Text; how: Text }[] };
   journal: JournalReport;
   /** Null when the system cannot open this copy at login. */
   openAtLogin: boolean | null;
@@ -95,7 +108,7 @@ export interface TrayActions {
   connect(agent: Agent): void;
   toggleOpenAtLogin(): void;
   clearJournal(): void;
-  editSettings(): void;
+  openSettings(): void;
   checkForUpdates(): void;
   quit(): void;
 }
@@ -109,7 +122,7 @@ const QUIET_HOURS: readonly QuietHours[] = [
   { from: '09:00', to: '17:00' },
 ];
 
-const HOOK_LABELS: Record<HookStatus, string> = {
+const HOOK_LABELS: Record<HookStatus, Text> = {
   missing: 'not installed',
   off: 'connect...',
   on: 'connected',
@@ -117,7 +130,18 @@ const HOOK_LABELS: Record<HookStatus, string> = {
   broken: 'settings file has an error',
 };
 
-const capitalise = (word: string): string => `${word.charAt(0).toUpperCase()}${word.slice(1)}`;
+const WEAPON_LABELS: Record<Weapon, Text> = {
+  whip: 'Whip',
+  feather: 'Feather',
+  keyboard: 'Keyboard',
+  fish: 'Fish',
+};
+const SIZE_LABELS: Record<Size, Text> = { small: 'Small', medium: 'Medium', large: 'Large' };
+const VOLUME_LABELS: Record<Volume, Text> = {
+  low: 'Low Volume',
+  medium: 'Medium Volume',
+  high: 'High Volume',
+};
 
 /** `CommandOrControl+Shift+W` the way the system writes it. */
 const readable = (accelerator: string): string =>
@@ -135,7 +159,7 @@ export class AppTray {
 
   update(state: TrayState): void {
     const { actions } = this;
-    const { settings, stats } = state;
+    const { settings, stats, say } = state;
     const { muted, volume, voice, typing, weapon, size, opacity, hotkey, quietHours } = settings;
 
     /** A group of radio items, one of which is on. */
@@ -152,11 +176,11 @@ export class AppTray {
         click: () => actions.change(pick(option)),
       }));
     const toggle = (
-      label: string,
+      label: Text,
       checked: boolean,
       change: Partial<StoreData>,
     ): MenuItemConstructorOptions => ({
-      label,
+      label: say(label),
       type: 'checkbox',
       checked,
       click: () => actions.change(change),
@@ -168,28 +192,28 @@ export class AppTray {
     this.tray.setContextMenu(
       Menu.buildFromTemplate([
         {
-          label: state.visible ? 'Hide Overlay' : 'Show Overlay',
+          label: say(state.visible ? 'Hide Overlay' : 'Show Overlay'),
           click: () => actions.toggleVisible(),
         },
         {
-          label: 'Trigger Whip',
+          label: say('Trigger Whip'),
           // Display only: the global shortcut does the work.
           ...(state.hotkeyActive ? { accelerator: hotkey, registerAccelerator: false } : {}),
           click: () => actions.whip(),
         },
         {
-          label: 'Weapon',
-          submenu: choose(WEAPONS, weapon, capitalise, (next) => ({ weapon: next })),
+          label: say('Weapon'),
+          submenu: choose(WEAPONS, weapon, (w) => say(WEAPON_LABELS[w]), (next) => ({ weapon: next })),
         },
         { type: 'separator' },
         {
-          label: muted ? 'Unmute Sound' : 'Mute Sound',
+          label: say(muted ? 'Unmute Sound' : 'Mute Sound'),
           click: () => actions.change({ muted: !muted }),
         },
         {
-          label: state.quiet ? 'Sound (quiet hours now)' : 'Sound',
+          label: say(state.quiet ? 'Sound (quiet hours now)' : 'Sound'),
           submenu: [
-            ...choose(VOLUMES, volume, (v) => `${capitalise(v)} Volume`, (v) => ({ volume: v })),
+            ...choose(VOLUMES, volume, (v) => say(VOLUME_LABELS[v]), (v) => ({ volume: v })),
             { type: 'separator' },
             toggle('Beep Voices', voice, { voice: !voice }),
             toggle('Typing Sound', typing, { typing: !typing }),
@@ -197,27 +221,29 @@ export class AppTray {
             ...choose<QuietHours | null>(
               withCurrent([null, ...QUIET_HOURS], quietHours),
               quietHours,
-              (hours) => (hours ? `Quiet from ${hours.from} to ${hours.to}` : 'No Quiet Hours'),
+              (hours) => 
+                hours ? say('Quiet from {0} to {1}', hours.from, hours.to) : say('No Quiet Hours'),
               (hours) => ({ quietHours: hours }),
             ),
           ],
         },
         {
-          label: 'Look',
+          label: say('Look'),
           submenu: [
-            ...choose(SIZES, size, capitalise, (next) => ({ size: next })),
+            ...choose(SIZES, size, (s) => say(SIZE_LABELS[s]), (next) => ({ size: next })),
             { type: 'separator' },
             ...choose(
               withCurrent(OPACITIES, opacity),
               opacity,
-              (percent) => `${percent}% Opaque`,
+              (percent) => say('{0}% Opaque', percent),
               (percent) => ({ opacity: percent }),
             ),
             { type: 'separator' },
             ...choose(
               Array.from({ length: MAX_DESKS }, (_, i) => MAX_DESKS - i),
               settings.desks,
-              (desks) => (desks === 1 ? 'One Desk for Everyone' : `Up to ${desks} Desks`),
+              (desks) => 
+                desks === 1 ? say('One Desk for Everyone') : say('Up to {0} Desks', desks),
               (desks) => ({ desks }),
             ),
             { type: 'separator' },
@@ -235,11 +261,11 @@ export class AppTray {
             toggle('Hide from Screen Recording', settings.hideFromCapture, {
               hideFromCapture: !settings.hideFromCapture,
             }),
-            { label: 'Reset Position', click: () => actions.resetPosition() },
+            { label: say('Reset Position'), click: () => actions.resetPosition() },
           ],
         },
         {
-          label: 'Reminders',
+          label: say('Reminders'),
           submenu: [
             toggle('Open Questions', settings.remindQuestions, {
               remindQuestions: !settings.remindQuestions,
@@ -248,30 +274,33 @@ export class AppTray {
             ...choose(
               withCurrent<number>(SILENCES, settings.silenceAfter),
               settings.silenceAfter,
-              (minutes) => (minutes === 0 ? 'Ignore Long Silence' : `After ${minutes} Silent Minutes`),
+              (minutes) => 
+                minutes === 0
+                  ? say('Ignore Long Silence')
+                  : say('After {0} Silent Minutes', minutes),
               (minutes) => ({ silenceAfter: minutes }),
             ),
           ],
         },
         {
-          label: 'Shortcut',
+          label: say('Shortcut'),
           submenu: choose(
             withCurrent([...HOTKEYS, ''], hotkey),
             hotkey,
             (keys) =>
               keys === ''
-                ? 'Off'
+                ? say('Off')
                 : keys === hotkey && !state.hotkeyActive
-                  ? `${readable(keys)} (not available)`
+                  ? say('{0} (not available)', readable(keys))
                   : readable(keys),
             (keys) => ({ hotkey: keys }),
           ),
         },
         { type: 'separator' },
         {
-          label: 'Connect Agents',
+          label: say('Connect Agents'),
           submenu: AGENTS.map((agent) => ({
-            label: `${TARGETS[agent].name}: ${HOOK_LABELS[state.hooks[agent]]}`,
+            label: `${TARGETS[agent].name}: ${say(HOOK_LABELS[state.hooks[agent]])}`,
             type: 'checkbox' as const,
             checked: state.hooks[agent] === 'on',
             enabled: state.hooks[agent] !== 'missing' && state.hooks[agent] !== 'broken',
@@ -279,21 +308,21 @@ export class AppTray {
           })),
         },
         {
-          label: 'Stats',
+          label: say('Stats'),
           submenu: [
             ...stats.lines.map((label) => ({ label, enabled: false })),
             { type: 'separator' as const },
-            ...stats.unlocked.map((label) => ({
-              label,
+            ...stats.unlocked.map((title) => ({
+              label: say(title),
               type: 'checkbox' as const,
               checked: true,
               enabled: false,
             })),
-            ...stats.locked.map(({ title, how }) => ({ label: `${title}: ${how}`, enabled: false })),
+            ...stats.locked.map(({ title, how }) => ({ label: `${say(title)}: ${say(how)}`, enabled: false })),
           ],
         },
         {
-          label: 'Journal',
+          label: say('Journal'),
           submenu: [
             ...state.journal.flatMap(({ title, lines }) => [
               { label: title, enabled: false },
@@ -302,7 +331,7 @@ export class AppTray {
             ]),
             toggle('Keep a Journal', settings.journal, { journal: !settings.journal }),
             {
-              label: 'Clear Journal',
+              label: say('Clear Journal'),
               enabled: state.journal.length > 0,
               click: () => actions.clearJournal(),
             },
@@ -313,17 +342,17 @@ export class AppTray {
           ? []
           : [
               {
-                label: 'Open at Login',
+                label: say('Open at Login'),
                 type: 'checkbox' as const,
                 checked: state.openAtLogin,
                 click: () => actions.toggleOpenAtLogin(),
               },
             ]),
-        { label: 'Edit Settings File...', click: () => actions.editSettings() },
-        { label: 'Check for Updates...', click: () => actions.checkForUpdates() },
+        { label: say('Settings...'), click: () => actions.openSettings() },
+        { label: say('Check for Updates...'), click: () => actions.checkForUpdates() },
         { type: 'separator' },
         { label: state.hookStatus, enabled: false },
-        { label: 'Quit', click: () => actions.quit() },
+        { label: say('Quit'), click: () => actions.quit() },
       ]),
     );
   }

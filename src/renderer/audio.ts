@@ -1,5 +1,5 @@
 /** Every sound is synthesised on the fly; the app ships no audio files. */
-import type { Agent, OverlaySettings, Volume, Weapon } from '../shared/types';
+import type { Worker, OverlaySettings, Volume, Weapon } from '../shared/types';
 import {
   VOICES,
   phraseSeconds,
@@ -254,6 +254,7 @@ export class Sfx {
     reduceMotion: false,
     silenceAfter: 0,
     desks: 1,
+    language: 'en',
   };
   /** How far left and right the characters sound, 0 (together) to 1 (one per speaker). */
   spread = 0;
@@ -273,7 +274,7 @@ export class Sfx {
   }
 
   /** The weapon lands on the bot, which squeaks or giggles. `power` is 0..1. */
-  hit(weapon: Weapon, power: number, agent: Agent): void {
+  hit(weapon: Weapon, power: number, agent: Worker): void {
     const { pitch } = VOICES[agent];
     this.play((ctx, out) => {
       const now = ctx.currentTime;

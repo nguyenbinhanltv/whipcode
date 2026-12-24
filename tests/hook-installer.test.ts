@@ -12,9 +12,14 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
+import claudeHooks from '../claude-hooks-snippet.json';
+import claudeWindowsHooks from '../hooks/claude-windows.json';
 import { HookInstaller, TARGETS } from '../src/main/hook-installer';
 import { AGENTS } from '../src/shared/types';
 
@@ -24,7 +29,8 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(home, { recursive: true, force: true }));
 
-const installer = (port = 4789): HookInstaller => new HookInstaller(port, home, {});
+const installer = (port = 4789, platform: NodeJS.Platform = 'darwin'): HookInstaller =>
+  new HookInstaller(port, home, {}, platform);
 const read = (path: string): Record<string, unknown> => JSON.parse(readFileSync(path, 'utf8'));
 
 /** A Claude settings file with the user's own keys and hooks in it. */
@@ -102,6 +108,49 @@ test('hooks from an older version, or for another port, are replaced', () => {
   installer(5000).install('claude');
   assert.ok(!readFileSync(path, 'utf8').includes('4789'));
   assert.ok(readFileSync(path, 'utf8').includes('127.0.0.1:5000/hook/claude'));
+});
+
+test('on Windows, Claude reports without a shell, and replaces commands from before', () => {
+  const path = writeMine();
+  installer().install('claude');
+  const windows = installer(4789, 'win32');
+  assert.equal(windows.status('claude'), 'outdated');
+  windows.install('claude');
+  assert.equal(windows.status('claude'), 'on');
+  const { hooks } = read(path) as { hooks: Record<string, { hooks: { type: string }[] }[]> };
+  assert.deepEqual(Object.keys(hooks).sort(), [...Object.keys(claudeHooks.hooks), 'SessionStart'].sort());
+  assert.equal(hooks['Stop']?.at(-1)?.hooks[0]?.type, 'http');
+  assert.doesNotMatch(readFileSync(path, 'utf8'), /curl -s/);
+  windows.uninstall('claude');
+  assert.deepEqual(read(path), MINE);
+});
+
+test('the PowerShell hook delivers its input and stays silent', { skip: process.platform !== 'win32' }, async () => {
+  const received: string[] = [];
+  const server = createServer((req, res) => {
+    let body = '';
+    req.on('data', (chunk) => (body += chunk));
+    req.on('end', () => {
+      received.push(body);
+      res.end('{}');
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as AddressInfo;
+  const command = claudeWindowsHooks.hooks.SessionEnd[0]?.hooks[0]?.command.replace('4789', String(port)) ?? '';
+  const run = (): Promise<{ code: number | null; output: string }> =>
+    new Promise((resolve) => {
+      const shell = spawn('powershell', ['-NoProfile', '-NonInteractive', '-Command', command]);
+      let output = '';
+      shell.stdout.on('data', (chunk) => (output += chunk));
+      shell.stderr.on('data', (chunk) => (output += chunk));
+      shell.on('close', (code) => resolve({ code, output }));
+      shell.stdin.end('{"session_id":"a"}');
+    });
+  assert.deepEqual(await run(), { code: 0, output: '' });
+  assert.deepEqual(received, ['{"session_id":"a"}']);
+  await new Promise((resolve) => server.close(resolve));
+  assert.deepEqual(await run(), { code: 0, output: '' });
 });
 
 test('a file with a mistake in it is never touched', () => {

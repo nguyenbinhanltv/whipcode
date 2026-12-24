@@ -1,8 +1,4 @@
-export interface QuietHours {
-  /** `HH:MM`, local time. `to` may be earlier than `from`, which means the next morning. */
-  from: string;
-  to: string;
-}
+import type { QuietHours } from '../shared/types';
 
 const TIME = /^([01]\d|2[0-3]):([0-5]\d)$/;
 

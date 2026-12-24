@@ -1,5 +1,5 @@
 import { globalShortcut } from 'electron';
-import { isSafeAccelerator } from './accelerator';
+import { isSafeAccelerator } from '../shared/accelerator';
 
 let current = '';
 

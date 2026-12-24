@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { AGENTS, type Agent } from '../shared/types';
+import { AGENTS, WORKERS, type Worker } from '../shared/types';
+import { say, type Language, type Text } from '../shared/strings';
 import { writeJson } from './json-file';
 
 interface Totals {
@@ -7,13 +8,12 @@ interface Totals {
   bestCombo: number;
   coffees: number;
   strikesEnded: number;
-  finished: Record<Agent, number>;
+  finished: Record<Worker, number>;
 }
 
-const total = ({ finished }: Totals): number => AGENTS.reduce((sum, agent) => sum + finished[agent], 0);
+const total = ({ finished }: Totals): number => WORKERS.reduce((sum, agent) => sum + finished[agent], 0);
 
-/** Titles are shown on screen in the pixel font, so plain ASCII only. */
-export const ACHIEVEMENTS: readonly { title: string; how: string; reached(t: Totals): boolean }[] = [
+export const ACHIEVEMENTS: readonly { title: Text; how: Text; reached(t: Totals): boolean }[] = [
   { title: 'First Crack', how: 'Whip once', reached: (t) => t.whips >= 1 },
   { title: 'Overclocker', how: '5 in a row', reached: (t) => t.bestCombo >= 5 },
   { title: 'Unstoppable', how: '25 in a row', reached: (t) => t.bestCombo >= 25 },
@@ -43,7 +43,7 @@ function parse(raw: unknown): Totals {
     coffees: count(data['coffees']),
     strikesEnded: count(data['strikesEnded']),
     finished: Object.fromEntries(
-      AGENTS.map((agent) => [agent, count(finished[agent])]),
+      WORKERS.map((agent) => [agent, count(finished[agent])]),
     ) as Totals['finished'],
   };
 }
@@ -55,7 +55,7 @@ export class Stats {
 
   constructor(
     private readonly path: string,
-    private readonly onUnlock: (title: string) => void,
+    private readonly onUnlock: (title: Text) => void,
   ) {
     let raw: unknown = null;
     try {
@@ -80,21 +80,21 @@ export class Stats {
     });
   }
 
-  finish(agent: Agent): void {
+  finish(agent: Worker): void {
     this.change((t) => {
       t.finished[agent] += 1;
     });
   }
 
   /** Lines for the tray menu. */
-  summary(): string[] {
+  summary(language: Language): string[] {
     const { whips, bestCombo, coffees, finished } = this.totals;
     return [
-      `Whips: ${whips}`,
-      `Best combo: ${bestCombo}`,
-      `Coffees: ${coffees}`,
-      ...AGENTS.filter((agent) => finished[agent] > 0).map(
-        (agent) => `Finished by ${agent}: ${finished[agent]}`,
+      say(language, 'Whips: {0}', whips),
+      say(language, 'Best combo: {0}', bestCombo),
+      say(language, 'Coffees: {0}', coffees),
+      ...WORKERS.filter((agent) => finished[agent] > 0).map((agent) =>
+        say(language, 'Finished by {0}: {1}', agent, finished[agent]),
       ),
     ];
   }
