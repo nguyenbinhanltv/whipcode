@@ -1,16 +1,19 @@
 cask "claude-whipper" do
-  version "0.11.0"
-  sha256 "7af14507243bd3d76e4f48d33586610ef5dfba92d07a0b8bc153cc1904dd49de"
+  arch arm: "arm64", intel: "x64"
 
-  url "https://github.com/nguyenbinhanltv/whipcode/releases/download/v#{version}/claude-whipper-#{version}-mac-arm64.dmg"
+  version "0.13.0"
+  sha256 arm:   "b1c05a875d72a0cf6bc1aaa128222b15efe96e05772aacd988cd610f4ebb32df",
+         intel: "6c53a933921f38217301c091525cd52795f85d095a43ec01d64fe203686b93cc"
+
+  url "https://github.com/nguyenbinhanltv/whipcode/releases/download/v#{version}/claude-whipper-#{version}-mac-#{arch}.dmg"
   name "Claude Whipper"
   desc "Pixel-art desktop overlay that shows what your coding agents are doing"
   homepage "https://github.com/nguyenbinhanltv/whipcode"
 
-  depends_on arch: :arm64
   depends_on macos: :ventura
 
   app "Claude Whipper.app"
+  binary "#{appdir}/Claude Whipper.app/Contents/Resources/bin/whipper"
 
   uninstall quit: "dev.claude-whipper.app"
 
