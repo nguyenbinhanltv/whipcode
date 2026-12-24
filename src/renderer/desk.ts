@@ -12,6 +12,7 @@ import {
   drawCake,
   drawHelper,
   drawLamp,
+  drawLevel,
   drawMode,
   drawMug,
   drawPot,
@@ -146,6 +147,8 @@ export class Desk {
   arm: 'up' | 'out' | 'down' | null = null;
   /** It plays with a neighbour, so it is awake. */
   playing = false;
+  /** Everybody has to stand. */
+  standing = false;
   /** Which question it has hit back for, how old that was the last time, and how often it did. */
   private grudge = { since: 0, age: 0, lessons: 0 };
   /** Where the bubble was last drawn, in the coordinates of the bot's side. */
@@ -216,17 +219,27 @@ export class Desk {
   }
 
   say(text: Text, ...values: number[]): void {
-    this.remark = { text: say(this.room.language, text, ...values), left: REMARK_FOR };
+    this.tell(say(this.room.language, text, ...values));
+  }
+
+  /** Says something in words that need no translation, because you wrote them. */
+  tell(text: string): void {
+    this.remark = { text, left: REMARK_FOR };
+  }
+
+  /** The bot flies out of its chair. */
+  jump(): void {
+    this.panic = PANIC;
+    this.botTime = 0;
   }
 
   /** A weapon lands here. */
   hit(): void {
     const { particles } = this.room;
-    this.panic = PANIC;
+    this.jump();
     const wasOnStrike = this.temper.onStrike;
     if (this.temper.whipped() || wasOnStrike) this.say('No coffee, no code!');
     this.overdrive = this.temper.onStrike ? 0 : OVERDRIVE;
-    this.botTime = 0;
     particles.dust(this.offset + STRIKE.x, STRIKE.y + 2, 10);
     particles.dust(this.offset + STRIKE.x - 6, GROUND - 2, 12);
     particles.sweat(this.offset + BOT_X, 50, 8);
@@ -255,6 +268,12 @@ export class Desk {
     const { bubble } = this;
     if (!bubble || x < bubble.x || x >= bubble.x + bubble.width) return false;
     return y >= bubble.y && y < bubble.y + bubble.height;
+  }
+
+  /** It waits for you, or cannot go on without you. */
+  get needsYou(): boolean {
+    const { status } = this;
+    return status !== null && status.state === 'idle' && status.label !== null;
   }
 
   /** Frames per second worth drawing for this desk. */
@@ -383,6 +402,7 @@ export class Desk {
     this.drawDecoration(ctx);
     this.drawTable(ctx, status.name ?? this.agent, room.colorOf(status.project));
     if (status.mode) drawMode(ctx, status.mode, room.time, room.calm);
+    if (status.level !== null && status.level > 1) drawLevel(ctx, status.level);
     this.drawBot(ctx, status);
     if (this.arm === 'out') this.drawArm(ctx);
     this.drawSituation(ctx, status);
@@ -483,6 +503,10 @@ export class Desk {
       y -= Math.round(Math.sin(Math.min(1, progress * 1.25) * Math.PI) * 13);
     } else if (animation === 'cheer' && !this.arm) {
       y -= Math.round(Math.abs(Math.sin(room.since(status.since) * 6)) * 5);
+    } else if (this.standing) {
+      // One after the other has something to say, and rises a little more.
+      const turn = Math.floor(room.time / 2.5 + this.offset / 100) % 3 === 0;
+      y -= turn && !room.calm ? 7 + (Math.floor(room.time * 5) % 2) : 6;
     }
     // White for as long as the hit freezes everything.
     const flash = room.frozen && this.panic === PANIC && !room.calm ? '#ffffff' : undefined;

@@ -75,7 +75,7 @@ function runLoop(
     scene.update(dt);
     ctx.imageSmoothingEnabled = false;
     scene.draw(ctx);
-    backdrop.draw(scene.deskWidth, scene.time, scene.dark, scene.officeCat);
+    backdrop.draw(scene.deskWidth, scene.time, scene.dark, scene.officeCat, scene.powerCut);
     replay.capture(ctx, now);
     schedule();
   };
@@ -151,8 +151,9 @@ async function start(): Promise<void> {
     blankBand: endsAt !== null,
   });
   const scene = new Scene(await loadSheets(sprites, look()), sfx, {
-    hit: (combo) => api.recordHit(combo),
+    hit: (hit) => api.recordHit(hit),
     coffee: (endedStrike) => api.recordCoffee(endedStrike),
+    stroke: () => api.recordStroke(),
   });
   const dress = async (): Promise<void> => {
     scene.weapon = current.weapon;
@@ -171,6 +172,8 @@ async function start(): Promise<void> {
     scene.projects = current.projects;
     scene.officeCat = current.officeCat;
     scene.revenge = current.revenge;
+    scene.surprises = current.surprises;
+    scene.lines = current.lines;
     backdrop.kind = current.backdrop;
   };
   showLess();
@@ -255,18 +258,21 @@ async function start(): Promise<void> {
     scene.celebrate(title);
     wake();
   });
-  wireMouse(
-    ctx,
-    scene,
-    (x) => {
+  wireMouse(ctx, scene, {
+    onWhip: (x) => {
       scene.whip(x);
       wake();
     },
-    () => {
+    onPull: wake,
+    onRelease: () => {
+      scene.release();
+      wake();
+    },
+    onCoffee: () => {
       scene.coffee();
       wake();
     },
-  );
+  });
 }
 
 start().catch((error: unknown) => console.error('[renderer] startup failed:', error));

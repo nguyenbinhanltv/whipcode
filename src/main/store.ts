@@ -5,7 +5,10 @@ import {
   CLOTHES,
   HAIRS,
   HAIR_COLORS,
+  LINES,
   MAX_DESKS,
+  MAX_LABEL_LENGTH,
+  MAX_LINES,
   NEWS,
   SCENE_SCALES,
   SOUNDS,
@@ -15,6 +18,7 @@ import {
   type Preferences,
   type Size,
 } from '../shared/types';
+import { drawable } from '../shared/letters';
 import { parseRules } from '../shared/projects';
 import { LANGUAGES } from '../shared/strings';
 import { writeJson } from './json-file';
@@ -52,6 +56,9 @@ const DEFAULTS: StoreData = {
   officeCat: true,
   revenge: true,
   birthday: '',
+  surprises: true,
+  lines: { shout: [], answer: [], done: [] },
+  quests: true,
   hotkey: DEFAULT_HOTKEY,
   jumpHotkey: '',
   quietHours: null,
@@ -93,6 +100,17 @@ function parseSounds(raw: unknown): StoreData['sounds'] {
   return Object.fromEntries(sounds) as StoreData['sounds'];
 }
 
+/** Whatever the pixel font can draw, on lines that fit into a speech bubble. */
+function parseLines(raw: unknown): StoreData['lines'] {
+  const written = (raw ?? {}) as Record<string, unknown>;
+  const lines = LINES.map((kind) => {
+    const list = Array.isArray(written[kind]) ? (written[kind] as unknown[]) : [];
+    const texts = list.filter((line) => typeof line === 'string');
+    return [kind, texts.map((line) => drawable(line, MAX_LABEL_LENGTH)).filter(Boolean).slice(0, MAX_LINES)];
+  });
+  return Object.fromEntries(lines) as StoreData['lines'];
+}
+
 /** `MM-DD`, or empty for anything that is no day of the year. */
 function parseBirthday(raw: unknown): string {
   const [, month, day] = /^(\d\d)-(\d\d)$/.exec(String(raw)) ?? [];
@@ -128,6 +146,9 @@ function parse(raw: unknown): StoreData {
     officeCat: flag('officeCat'),
     revenge: flag('revenge'),
     birthday: parseBirthday(data['birthday']),
+    surprises: flag('surprises'),
+    lines: parseLines(data['lines']),
+    quests: flag('quests'),
     hotkey: keys('hotkey'),
     jumpHotkey: keys('jumpHotkey'),
     quietHours: parseQuietHours(data['quietHours']),

@@ -10,7 +10,9 @@ import { say as translate, type Language, type Text } from '../shared/strings';
 import {
   AGENTS,
   BACKDROPS,
+  LINES,
   MAX_DESKS,
+  MAX_LABEL_LENGTH,
   NEWS,
   SOUNDS,
   VOLUMES,
@@ -483,11 +485,54 @@ function birthdayRow(): HTMLElement {
   return result;
 }
 
+const LINE_TITLES: Record<(typeof LINES)[number], Text> = {
+  shout: 'What you shout',
+  answer: 'What a bot answers',
+  done: 'What a bot says when it is done',
+};
+const SAVE_LINES_AFTER = 600;
+/** Runs until your lines are saved, even when the page is redrawn meanwhile. */
+let linesTimer = 0;
+
+/** One line each. They are saved while you write, and tidied up once you leave the field. */
+function linesRow(kind: (typeof LINES)[number]): HTMLElement {
+  const area = el('textarea', { rows: 3, spellcheck: false, value: now.values.lines[kind].join('\n') });
+  const save = (): void => {
+    window.clearTimeout(linesTimer);
+    linesTimer = 0;
+    api.change({ lines: { ...now.values.lines, [kind]: area.value.split('\n') } });
+  };
+  area.addEventListener('input', () => {
+    window.clearTimeout(linesTimer);
+    linesTimer = window.setTimeout(save, SAVE_LINES_AFTER);
+  });
+  area.addEventListener('blur', () => {
+    if (rendering) return;
+    if (linesTimer) save();
+    else area.value = now.values.lines[kind].join('\n');
+  });
+  return row(`lines-${kind}`, LINE_TITLES[kind], area);
+}
+
+/** What you are writing right now, which a redrawn page has to keep. */
+function draft(): (() => void) | null {
+  const area = document.activeElement;
+  if (!(area instanceof HTMLTextAreaElement)) return null;
+  const { id, value, selectionStart, selectionEnd } = area;
+  return () => {
+    const fresh = document.getElementById(id);
+    if (!(fresh instanceof HTMLTextAreaElement)) return;
+    fresh.value = value;
+    fresh.setSelectionRange(selectionStart, selectionEnd);
+  };
+}
+
 function render(): void {
   const { values } = now;
   document.documentElement.lang = now.language;
   document.title = say('Claude Whipper Settings');
   const focused = document.activeElement?.id;
+  const restore = draft();
   rendering = true;
   form.replaceChildren(
     section(
@@ -589,6 +634,13 @@ function render(): void {
       notifyRow(),
       toggle('welcomeBack', 'Tell me what I missed when I come back'),
     ),
+    section(
+      'Play',
+      toggle('quests', 'Three small quests a day', 'They are in the menu.'),
+      toggle('surprises', 'Surprises', 'Paper jams, power cuts and standup meetings. A click ends them.'),
+      ...LINES.map(linesRow),
+    ),
+    el('p', {}, say('One line each, up to {0} characters. Leave it empty for the usual.', MAX_LABEL_LENGTH)),
     section('Projects', ...projectRows()),
     section(
       'Journal',
@@ -603,6 +655,7 @@ function render(): void {
   );
   rendering = false;
   if (focused) document.getElementById(focused)?.focus();
+  restore?.();
   drawPreviews();
   drawCharacter();
 }

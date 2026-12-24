@@ -1,5 +1,6 @@
 /** Every sound is synthesised on the fly; the app ships no audio files. */
 import type { News, OverlaySettings, Sound, Volume, Weapon, Worker } from '../shared/types';
+import type { Finisher } from './finishers';
 import { Music } from './music';
 import {
   VOICES,
@@ -285,6 +286,45 @@ export function schedulePurr(ctx: BaseAudioContext, out: AudioNode, at: number):
   }
 }
 
+/** Lightning: a crack right here, and a roll of thunder that goes away. */
+export function scheduleThunder(ctx: BaseAudioContext, out: AudioNode, at: number): void {
+  scheduleCrack(ctx, out, at, 1);
+  const roll = noise(ctx, 1.4);
+  const dull = ctx.createBiquadFilter();
+  dull.type = 'lowpass';
+  dull.frequency.setValueAtTime(900, at);
+  dull.frequency.exponentialRampToValueAtTime(90, at + 1.3);
+  const level = ctx.createGain();
+  level.gain.setValueAtTime(0.0001, at);
+  level.gain.exponentialRampToValueAtTime(1.1, at + 0.05);
+  level.gain.exponentialRampToValueAtTime(0.35, at + 0.3);
+  level.gain.exponentialRampToValueAtTime(0.6, at + 0.5);
+  level.gain.exponentialRampToValueAtTime(0.0001, at + 1.35);
+  roll.connect(dull).connect(level).connect(out);
+  roll.start(at);
+  roll.stop(at + 1.4);
+}
+
+/** Something very heavy comes down. */
+export function scheduleThud(ctx: BaseAudioContext, out: AudioNode, at: number): void {
+  const drop = ctx.createOscillator();
+  drop.frequency.setValueAtTime(130, at);
+  drop.frequency.exponentialRampToValueAtTime(38, at + 0.25);
+  drop.connect(envelope(ctx, at, 0.003, 1.4, 0.4)).connect(out);
+  drop.start(at);
+  drop.stop(at + 0.42);
+  const wood = noise(ctx, 0.12);
+  const band = ctx.createBiquadFilter();
+  band.type = 'lowpass';
+  band.frequency.value = 700;
+  wood
+    .connect(band)
+    .connect(envelope(ctx, at, 0.001, 0.9, 0.1))
+    .connect(out);
+  wood.start(at);
+  wood.stop(at + 0.12);
+}
+
 /** Being tickled: a run of quick little chirps. */
 export function scheduleGiggle(
   ctx: BaseAudioContext,
@@ -336,6 +376,8 @@ export const LOUDNESS: Record<Volume, number> = { low: 0.4, medium: 1, high: 2 }
 const PENTATONIC = [0, 2, 4, 7, 9];
 const COMBO_ROOT = 523;
 const COMBO_TOP_STEP = 9;
+/** Semitones of the notes for whips on the beat. They fit every chord of the music. */
+const GROOVE = [0, 4, 7, 9, 12, 9, 7, 4];
 
 /** Sessions that report together ring once, not all at the same time. */
 const CHIME_GAP_MS = 1000;
@@ -455,6 +497,36 @@ export class Sfx {
     const semitones = octave * 12 + (PENTATONIC[step % PENTATONIC.length] ?? 0);
     const frequency = COMBO_ROOT * 2 ** (semitones / 12);
     this.play((ctx, out) => scheduleTap(ctx, out, ctx.currentTime + 0.05, frequency, 0.3));
+  }
+
+  /** The end of a long combo. */
+  finish(kind: Finisher): void {
+    const schedule = kind === 'lightning' ? scheduleThunder : scheduleThud;
+    this.play((ctx, out) => schedule(ctx, out, ctx.currentTime), BOT_SIDE);
+  }
+
+  /** Seconds from the nearest beat of the music, or null while there is none. */
+  get offBeat(): number | null {
+    return this.music.offBeat;
+  }
+
+  /** On the beat, so it gets a note that goes with the music. */
+  groove(count: number): void {
+    const step = GROOVE[(count - 1) % GROOVE.length] ?? 0;
+    const frequency = COMBO_ROOT * 2 ** (step / 12);
+    this.play((ctx, out) => {
+      scheduleTap(ctx, out, ctx.currentTime, frequency, 0.26);
+      scheduleTap(ctx, out, ctx.currentTime + 0.02, frequency * 2, 0.1);
+    }, DEV_SIDE);
+  }
+
+  /** Something in the office works again. */
+  fixed(): void {
+    this.play((ctx, out) => {
+      [659, 880].forEach((frequency, i) => {
+        scheduleTap(ctx, out, ctx.currentTime + 0.05 + i * 0.1, frequency, 0.2);
+      });
+    }, BOT_SIDE);
   }
 
   overclock(): void {

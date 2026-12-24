@@ -26,6 +26,8 @@ export class Whip<T extends { readonly offset: number }> {
   private swing = SWING;
   private cracked = false;
   private queued: T | null = null;
+  /** How far you hold it back, 0 to 1. */
+  private pulled = 0;
   /** Art pixels between the dev and the right-most desk beyond the minimum width. */
   gap = 0;
 
@@ -47,18 +49,31 @@ export class Whip<T extends { readonly offset: number }> {
   }
 
   get moving(): boolean {
-    return this.time !== null;
+    return this.time !== null || this.pulled > 0;
   }
 
   /** The lash stays behind the dev's head until it has swung past it. */
   get behindDev(): boolean {
-    return this.time !== null && this.time < this.windup + this.swing / 2;
+    if (this.time === null) return this.pulled > 0;
+    return this.time < this.windup + this.swing / 2;
   }
 
   /** A whip already in the air finishes first, so fast clicking always lands cracks. */
   crack(target: T, hurried: boolean): void {
     if (this.time !== null && !this.cracked) this.queued = target;
-    else this.start(target, hurried);
+    else this.start(target, hurried ? WINDUP_COMBO : WINDUP);
+  }
+
+  /** Holds the whip back, as far as 0 to 1. */
+  pull(power: number): void {
+    this.pulled = power;
+  }
+
+  /** Lets go of it. The arm is up already, so it lands sooner. */
+  release(target: T): void {
+    this.pulled = 0;
+    if (this.time !== null && !this.cracked) this.queued = target;
+    else this.start(target, 0);
   }
 
   update(dt: number): void {
@@ -70,19 +85,19 @@ export class Whip<T extends { readonly offset: number }> {
       this.cracked = true;
       this.onStrike(this.target);
     } else if (this.cracked && this.queued && this.time > impact + CRACK_HOLD * 0.5) {
-      this.start(this.queued, true);
+      this.start(this.queued, WINDUP_COMBO);
     } else if (this.time > impact + CRACK_HOLD + this.recover) {
       this.time = null;
     }
   }
 
-  private start(target: T, hurried: boolean): void {
+  private start(target: T, windup: number): void {
     this.target = target;
     this.queued = null;
     this.time = 0;
     this.cracked = false;
-    this.windup = hurried ? WINDUP_COMBO : WINDUP;
-    this.swing = SWING + SWING_FAR * this.distance * (hurried ? 0.5 : 1);
+    this.windup = windup;
+    this.swing = SWING + SWING_FAR * this.distance * (windup < WINDUP ? 0.5 : 1);
     this.onSwing(this.windup + this.swing);
   }
 
@@ -91,7 +106,7 @@ export class Whip<T extends { readonly offset: number }> {
   }
 
   get devAnimation(): DevAnimation {
-    if (this.time === null) return 'idle';
+    if (this.time === null) return this.pulled > 0 ? 'windup' : 'idle';
     if (this.time < this.windup) return 'windup';
     return this.time <= this.windup + this.swing + CRACK_HOLD ? 'crack' : 'recover';
   }
@@ -104,7 +119,7 @@ export class Whip<T extends { readonly offset: number }> {
     const strike = { x: STRIKE.x + this.reach, y: STRIKE.y };
     let t = this.time;
     if (t === null || t < this.windup) {
-      return drawWeapon(ctx, weapon, hand.x, hand.y, t === null ? 0 : 3);
+      return drawWeapon(ctx, weapon, hand.x, hand.y, t === null && this.pulled === 0 ? 0 : 3);
     }
     t = (t - this.windup) / this.swing;
     if (weapon === 'fan') return this.drawFan(ctx, hand, strike, t);
@@ -155,25 +170,23 @@ export class Whip<T extends { readonly offset: number }> {
       [78, 91],
       [82 + sway * 0.5, 88],
     );
-    if (this.time === null) return rest;
+    // Thrown up and back over the dev's head, mostly off the edge of the screen.
+    const back = pose(
+      [43, 29],
+      [29, 20],
+      [13, 21],
+      [1, 30],
+      [-12, 40],
+      [-26, 50],
+      [-40, 60],
+      [-54, 68],
+      [-68, 74],
+      [-82, 78],
+    );
+    if (this.time === null) return this.pulled > 0 ? mix(rest, back, 0.35 + this.pulled * 0.65) : rest;
 
     let t = this.time;
-    if (t < this.windup) {
-      // Thrown up and back over the dev's head, mostly off the edge of the screen.
-      const back = pose(
-        [43, 29],
-        [29, 20],
-        [13, 21],
-        [1, 30],
-        [-12, 40],
-        [-26, 50],
-        [-40, 60],
-        [-54, 68],
-        [-68, 74],
-        [-82, 78],
-      );
-      return mix(rest, back, easeOut(t / this.windup));
-    }
+    if (t < this.windup) return mix(rest, back, easeOut(t / this.windup));
     t -= this.windup;
     if (t < this.swing) return this.lashInFlight(t / this.swing);
     t -= this.swing;

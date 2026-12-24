@@ -25,6 +25,7 @@ import {
 import type { Say } from './dialogs';
 import { TARGETS } from './hook-installer';
 import type { JournalReport } from './journal';
+import type { Quest } from './quests';
 import { DEFAULT_HOTKEY, OPACITIES, SILENCES, SIZES, type StoreData } from './store';
 
 /** `#` body, `o` face, `.` empty. Drawn in code so the app ships without image files. */
@@ -139,7 +140,9 @@ export interface TrayState {
   hookStatus: string;
   hotkeyActive: boolean;
   hooks: Record<Agent, HookStatus>;
-  stats: { lines: string[]; unlocked: Text[]; locked: { title: Text; how: Text }[] };
+  stats: { lines: string[]; levels: string[]; unlocked: Text[]; locked: { title: Text; how: Text }[] };
+  /** Null when you do not want any. */
+  quests: { today: Quest[]; streak: number } | null;
   journal: JournalReport;
   /** Null when the system cannot open this copy at login. */
   openAtLogin: boolean | null;
@@ -158,6 +161,7 @@ export interface TrayActions {
   connect(agent: Agent): void;
   toggleOpenAtLogin(): void;
   clearJournal(): void;
+  forgetLevels(): void;
   /** Starts a countdown, or stops it with null. */
   countDown(minutes: number | null): void;
   saveReplay(): void;
@@ -219,6 +223,28 @@ const readable = (accelerator: string): string =>
 
 const shortTime = (time: number): string =>
   new Date(time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+/** What there is to do today, and how far you are. */
+function questMenu({ today, streak }: NonNullable<TrayState['quests']>, say: Say): MenuItemConstructorOptions {
+  const open = today.filter(({ progress, goal }) => progress < goal).length;
+  return {
+    label: open === 0 ? say('Quests of Today (All Done)') : say('Quests of Today ({0} Open)', open),
+    submenu: [
+      ...today.map(({ text, goal, progress }) => ({
+        label: progress < goal ? `${say(text, goal)} (${progress}/${goal})` : say(text, goal),
+        type: 'checkbox' as const,
+        checked: progress >= goal,
+        enabled: false,
+      })),
+      ...(streak === 0
+        ? []
+        : [
+            { type: 'separator' as const },
+            { label: streak === 1 ? say('1 good day') : say('{0} good days in a row', streak), enabled: false },
+          ]),
+    ],
+  };
+}
 
 export class AppTray {
   private readonly tray: Tray;
@@ -432,10 +458,18 @@ export class AppTray {
             { label: say('Check the Connection...'), click: () => actions.openSettings('agents') },
           ],
         },
+        ...(state.quests === null ? [] : [questMenu(state.quests, say)]),
         {
           label: say('Stats'),
           submenu: [
             ...stats.lines.map((label) => ({ label, enabled: false })),
+            ...(stats.levels.length === 0
+              ? []
+              : [
+                  { type: 'separator' as const },
+                  ...stats.levels.map((label) => ({ label, enabled: false })),
+                  { label: say('Forget the Levels...'), click: () => actions.forgetLevels() },
+                ]),
             { type: 'separator' as const },
             ...stats.unlocked.map((title) => ({
               label: say(title),

@@ -70,7 +70,11 @@ Run `pnpm dist` on the system you are building for.
 
 - **Whip:** press `Cmd+Shift+W` (macOS) or `Ctrl+Shift+W` (Windows) anywhere, or click a character.
   The shortcut is global, so other apps do not receive it while claude-whipper is running.
-- **Combo:** keep whipping. The counter resets after 4 seconds; 5 in a row is `OVERCLOCKED!`.
+- **Combo:** keep whipping. The counter resets after 4 seconds; 5 in a row is `OVERCLOCKED!`, 10 call down a bolt of
+  lightning, and every 25 bring a very big stamp.
+- **Full force:** take hold of the dev, pull the mouse away as if you drew the whip back, and let go. Pulled back all the
+  way, it counts twice.
+- **To the beat:** with the music on, a small note hops next to the combo. Whip when it lights up, and the whip plays along.
 - **Weapons:** the whip, a feather, a keyboard, a fish, a honeycomb slipper, a feather duster and a palm-leaf fan.
 - **It hits back:** let a question wait for 10 minutes and the bot cracks a whip at you, once every 10 minutes at most.
   You can turn that off in the settings.
@@ -124,6 +128,13 @@ Run `pnpm dist` on the system you are building for.
   underneath.
 - **Music:** quiet chip music while an agent is working. It is off by default, made up as it plays, and silent with all the other
   sounds.
+- **Levels:** a bot gets better with every turn it finishes in a project. A badge on its desk shows the level, from 2 to 10.
+  **Stats** in the menu lists the projects, and can forget the levels.
+- **Quests:** three small ones every day, in the menu. Finish all of them and your good days in a row add up. Skip a day and
+  nothing bad happens.
+- **Surprises:** now and then the printer jams, the lights go out, or there is a standup meeting. Click the thing next to the
+  desks to end it, or wait. They stay away while a question is open, and you can turn them off.
+- **Your own lines:** in the settings, write what you shout when you whip, what a bot answers, and what it says when it is done.
 - **The calendar:** a desk lamp at night, hats around Christmas, áo dài for Tết, lanterns and rabbit ears for the Mid-Autumn
   Festival, and pumpkins for Halloween. Tell the settings window your birthday and there is cake. That date stays on
   your computer.
@@ -146,7 +157,8 @@ The menu itself has the most used settings:
 | Reminders       | Open questions, and how long a silence may last                                    |
 | Shortcut        | A few key combinations, or none                                                    |
 | Connect Agents  | Adds, removes and checks the hooks, see below                                      |
-| Stats           | Whips, coffees and achievements, kept on this computer only                        |
+| Quests of Today | Three small quests, and how far you are                                            |
+| Stats           | Whips, coffees, levels and achievements, kept on this computer only                |
 | Journal         | Time per project, the journal window, and a switch to turn the journal off         |
 | Open at Login   | Only in the installed app                                                          |
 
@@ -200,7 +212,7 @@ agents do not report the approval itself.
 The hooks pass their hook data, which includes commands and file contents, to the overlay on your
 machine. It reads only the names of the event, the tool, the working folder and the session, the ids of the session and its
 tasks, the permission mode, how many commands run in the background, how long a tool ran, and status flags. If you turn on context and limits, it also reads those percentages and when they reset. It does not store or log the rest. The journal keeps folder names, tool names and times for 30 days,
-in a file on your computer. To notice that you are back, the app asks the system how long ago you last touched the keyboard or mouse, never what you
+in a file on your computer. The levels keep folder names and a number of turns, also only there, until you forget them. To notice that you are back, the app asks the system how long ago you last touched the keyboard or mouse, never what you
 typed. On macOS the hooks also say which app the session runs
 in, so that a click can bring it to the front. If the overlay is closed, the hooks do nothing.
 
@@ -336,6 +348,7 @@ you save changes to the file, because it writes the file too, then start it agai
 | `weapon`          | `whip`, `feather`, `keyboard`, `fish`, `slipper`, `duster` or `fan`                   |
 | `backdrop`        | `none`, `cafe`, `servers` or `beach`                                                  |
 | `birthday`        | Month and day, such as `"03-14"`, or `""`                                             |
+| `lines`           | Your own words, such as `{ "shout": ["Faster!"], "answer": ["On it"], "done": ["Ta-da!"] }`. Up to 20 lines each, 20 characters long |
 | `character`       | `dev` or `cat`                                                                        |
 | `hair`            | `messy`, `short`, `long` or `bun`                                                     |
 | `hairColor`       | `brown`, `black`, `blond`, `red` or `grey`, also for the fur of the cat               |
@@ -347,7 +360,7 @@ you save changes to the file, because it writes the file too, then start it agai
 | `projects`        | By name, such as `{ "shop": { "color": "teal", "mark": "pinned" } }`. Colours: `red`, `yellow`, `green`, `teal`, `blue`, `purple`, `pink`. Marks: `pinned`, `muted`, `hidden` |
 | `silenceAfter`    | Minutes without news before the bot takes out its stopwatch, up to 120, or 0 for never |
 | `desks`           | How many sessions may have a desk at once, 1 to 3                                     |
-| `muted`, `voice`, `typing`, `alwaysOnTop`, `hideFromCapture`, `hideOverFullScreen`, `reduceMotion`, `remindQuestions`, `welcomeBack`, `journal`, `usage`, `officeCat`, `music`, `revenge` | `true` or `false` |
+| `muted`, `voice`, `typing`, `alwaysOnTop`, `hideFromCapture`, `hideOverFullScreen`, `reduceMotion`, `remindQuestions`, `welcomeBack`, `journal`, `usage`, `officeCat`, `music`, `revenge`, `surprises`, `quests` | `true` or `false` |
 
 After changing the port, pick **Connect Agents** again so that your hooks use the new one. If the port is
 taken, the overlay still runs and the menu says that hooks are off.
@@ -363,16 +376,17 @@ To use your own characters, see [`assets/README.md`](assets/README.md).
   hooks, `hook-installer.ts` writes them, `page-window.ts` and `dialogs.ts` talk to you, `packs.ts` keeps your own
   characters, `connections.ts` and `hook-test.ts` check the hooks,
   `session-names.ts` tells sessions apart, `attention.ts` knows who waits and what you missed, `presence.ts` whether you
-  are there, `countdown.ts`, `reminders.ts`, `journal.ts` and `stats.ts` do what their names say
+  are there, `countdown.ts`, `reminders.ts`, `journal.ts`, `quests.ts` and `stats.ts` do what their names say
 - `src/preload/`: the only bridges between the two sides, one for each window
 - `src/renderer/`: `scene.ts` (brings everything together), `agents.ts` (which session gets a desk), `desk.ts`
   (a bot and its desk), `whip.ts` (the whip and its curve), `stage.ts` (positions), `sprites.ts` (sprite sheets),
   `dev-art.ts`, `bot-art.ts`, `props.ts` and `bubble.ts` (art), `gauges.ts` (context and limits), `replay.ts` and
-  `gif.ts` (the last seconds), `cat.ts` (the office cat), `play.ts` (games between desks), `backdrops.ts`, `seasons.ts` (outfits), `temper.ts` (strikes), `particles.ts`, `audio.ts` (sounds),
+  `gif.ts` (the last seconds), `cat.ts` (the office cat), `play.ts` (games between desks), `finishers.ts` (the end of long combos),
+  `surprises.ts`, `backdrops.ts`, `seasons.ts` (outfits), `temper.ts` (strikes), `particles.ts`, `audio.ts` (sounds),
   `music.ts`, `voice.ts` (beep voices), `chatter.ts` (who speaks when), `font.ts`, `app.ts` (startup), `mouse.ts`,
   `settings*.ts` (the settings window), and `journal.ts`, `charts.ts` and `week-card.ts` (the journal window)
 - `src/shared/`: `types.ts` (types and IPC channel names both sides use), `strings.ts` (every text, with its
-  translation), `projects.ts` (colours and rules) and `letters.ts` (what the pixel font can draw)
+  translation), `projects.ts` (colours and rules), `levels.ts` and `letters.ts` (what the pixel font can draw)
 - `Casks/` and `packaging/`: written by `scripts/packages.mjs` after each release
 
 There are no runtime dependencies. All art, icons, sounds and music are generated in code.

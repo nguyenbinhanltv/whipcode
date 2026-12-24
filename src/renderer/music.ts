@@ -3,6 +3,7 @@
 const TEMPO = 84;
 /** Two steps make a beat. */
 export const STEP = 60 / TEMPO / 2;
+const BEAT = STEP * 2;
 const STEPS_PER_BAR = 8;
 /** How far ahead notes are handed to the audio thread, and how often to look. */
 const AHEAD = 0.7;
@@ -104,10 +105,21 @@ export class Music {
   private level: GainNode | null = null;
   private step = 0;
   private next = 0;
+  /** When the first step was, on the clock of the audio context. */
+  private origin = 0;
   private readonly tune: Tune = { place: 2 };
 
   get playing(): boolean {
     return this.level !== null;
+  }
+
+  /** Seconds from the nearest beat you hear, negative just before it, or null without music. */
+  get offBeat(): number | null {
+    if (!this.level) return null;
+    const ctx = this.level.context as AudioContext;
+    // What is scheduled for now takes a moment to get out of the speakers.
+    const heard = ctx.currentTime - (ctx.outputLatency || 0) - this.origin;
+    return heard < 0 ? null : heard - Math.round(heard / BEAT) * BEAT;
   }
 
   start(ctx: AudioContext, out: AudioNode): void {
@@ -118,10 +130,13 @@ export class Music {
     level.connect(out);
     this.level = level;
     this.step = 0;
-    this.next = ctx.currentTime + 0.05;
+    this.next = this.origin = ctx.currentTime + 0.05;
     const look = (): void => {
       // After a hiccup, go on from here instead of catching up all at once.
-      if (this.next < ctx.currentTime) this.next = ctx.currentTime + 0.05;
+      if (this.next < ctx.currentTime) {
+        this.next = ctx.currentTime + 0.05;
+        this.origin = this.next - this.step * STEP;
+      }
       for (; this.next < ctx.currentTime + AHEAD; this.next += STEP) {
         scheduleStep(ctx, level, this.next, this.step, this.tune);
         this.step += 1;

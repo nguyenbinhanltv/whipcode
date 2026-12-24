@@ -62,6 +62,12 @@ export class Attention {
     return this.time(key, event, now);
   }
 
+  /** How many seconds the question of a session has been open, or null without one. */
+  openFor({ agent, session }: OverlayEvent): number | null {
+    const asked = this.asking.get(`${agent}/${session}`);
+    return asked ? (this.now() - asked.since) / 1000 : null;
+  }
+
   /** Sessions that wait for you, the most patient one first. */
   get waiting(): Waiting[] {
     const sessions = new Map<string, Waiting>();

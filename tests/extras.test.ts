@@ -83,7 +83,7 @@ test('stats survive a restart and unlock each achievement once', () => {
     const unlocked: string[] = [];
     const stats = new Stats(path, (title) => unlocked.push(title));
     for (let combo = 1; combo <= 6; combo++) stats.hit(combo);
-    stats.finish('claude');
+    stats.finish('claude', 'shop');
     stats.finish('codex');
     stats.coffee(false);
     assert.deepEqual(unlocked, ['First Crack', 'Overclocker', 'Team Player']);
@@ -98,7 +98,11 @@ test('stats survive a restart and unlock each achievement once', () => {
       bestCombo: 6,
       coffees: 2,
       strikesEnded: 1,
+      strokes: 0,
+      bestGroove: 0,
+      questDays: 0,
       finished: { claude: 1, codex: 1, grok: 0, antigravity: 0, other: 0 },
+      projects: new Map([['shop', 1]]),
     });
     assert.deepEqual(unlocked.slice(3), ['Good Boss']);
   } finally {

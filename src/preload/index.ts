@@ -55,8 +55,9 @@ const api: WhipperApi = {
     ipcRenderer.on(IPC.captureReplay, () => listener());
   },
   saveReplay: (gif) => ipcRenderer.send(IPC.saveReplay, gif),
-  recordHit: (combo) => ipcRenderer.send(IPC.recordHit, combo),
+  recordHit: (hit) => ipcRenderer.send(IPC.recordHit, hit),
   recordCoffee: (endedStrike) => ipcRenderer.send(IPC.recordCoffee, endedStrike),
+  recordStroke: () => ipcRenderer.send(IPC.recordStroke),
   openSession: (agent, session) => ipcRenderer.send(IPC.openSession, agent, session),
   markSession: (agent, session, mark) => ipcRenderer.send(IPC.markSession, agent, session, mark),
   setInteractive: (interactive) => ipcRenderer.send(IPC.setInteractive, interactive),

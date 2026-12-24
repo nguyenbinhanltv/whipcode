@@ -23,6 +23,8 @@ export interface AgentStatus {
   /** What to call it instead of `project`. */
   readonly nick: string | null;
   readonly mode: Mode | null;
+  /** How far the bot has come in this project, or null when nobody counts. */
+  readonly level: number | null;
   readonly canOpen: boolean;
   readonly mark: Mark | null;
   readonly state: BaseState;
@@ -83,6 +85,7 @@ const blank = (agent: Worker, session: string, now: number): Slot => ({
   branch: null,
   nick: null,
   mode: null,
+  level: null,
   canOpen: false,
   mark: null,
   state: 'idle',
@@ -182,6 +185,7 @@ export class AgentBoard {
     owner.branch = event.branch ?? owner.branch;
     owner.nick = event.nick ?? null;
     owner.mode = event.mode ?? null;
+    owner.level = event.level ?? owner.level;
     owner.canOpen = event.canOpen ?? owner.canOpen;
     owner.tasks = tasks ?? null;
     owner.mark = event.mark ?? null;

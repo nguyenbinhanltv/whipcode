@@ -31,6 +31,8 @@ export interface OverlayEvent {
   branch?: string;
   /** What you called the session yourself, in plain ASCII. */
   title?: string;
+  /** How far the bot has come in this project, from 1 up. */
+  level?: number;
   /** What to show instead of `project`: the title, or a number to tell two sessions apart. */
   nick?: string;
   /** How much it may do without asking, unless that is the usual. */
@@ -101,6 +103,20 @@ export const WEAPONS = [
 ] as const;
 export type Weapon = (typeof WEAPONS)[number];
 
+/** What you want the characters to say, in place of their own words. */
+export const LINES = ['shout', 'answer', 'done'] as const;
+export type Lines = Record<(typeof LINES)[number], string[]>;
+export const MAX_LINES = 20;
+
+/** A whip that has landed. */
+export interface Hit {
+  combo: number;
+  /** How many in a row were on the beat of the music, with this one. */
+  groove: number;
+  /** You pulled the whip back all the way. */
+  full: boolean;
+}
+
 /** What stands behind the characters. */
 export const BACKDROPS = ['none', 'cafe', 'servers', 'beach'] as const;
 export type Backdrop = (typeof BACKDROPS)[number];
@@ -165,6 +181,9 @@ export interface OverlaySettings extends DevStyle {
   revenge: boolean;
   /** `MM-DD`, or empty. */
   birthday: string;
+  /** Now and then the printer jams, or something like that. */
+  surprises: boolean;
+  lines: Lines;
   /** No flashes and no shaking, also when the system does not ask for it. */
   reduceMotion: boolean;
   /** Minutes without news before a busy session counts as silent, or 0 for never. */
@@ -208,6 +227,8 @@ export interface Preferences extends Omit<OverlaySettings, 'quiet' | 'language' 
   notifyAfter: number;
   /** Say what happened while you were away. */
   welcomeBack: boolean;
+  /** Three small quests a day. */
+  quests: boolean;
   /** Note down how long agents worked and waited, per project. */
   journal: boolean;
   /** Folder with your own characters, or empty for the built-in ones. */
@@ -314,6 +335,8 @@ export interface InitPayload {
 export interface Banner {
   head: string;
   text: string;
+  /** Good news about the project with this name, or about you. */
+  cheer?: { project?: string };
 }
 
 /** What the preload exposes as `window.whipper`. */
@@ -340,9 +363,11 @@ export interface WhipperApi {
   /** Asks for the last seconds as a GIF. Answer with `saveReplay`. */
   onCaptureReplay(listener: () => void): void;
   saveReplay(gif: Uint8Array | null): void;
-  /** For the statistics: a hit with its combo count, or a coffee that ended a strike or not. */
-  recordHit(combo: number): void;
+  /** For the statistics and quests. */
+  recordHit(hit: Hit): void;
+  /** Whether the coffee has ended a strike. */
   recordCoffee(endedStrike: boolean): void;
+  recordStroke(): void;
   /** Brings the app a session runs in to the front. */
   openSession(agent: Worker, session: string): void;
   markSession(agent: Worker, session: string, mark: Mark | null): void;
@@ -424,6 +449,7 @@ export const IPC = {
   sound: 'whipper:sound',
   recordHit: 'whipper:record-hit',
   recordCoffee: 'whipper:record-coffee',
+  recordStroke: 'whipper:record-stroke',
   openSession: 'whipper:open-session',
   markSession: 'whipper:mark-session',
   setInteractive: 'whipper:set-interactive',

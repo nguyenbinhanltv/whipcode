@@ -19,6 +19,7 @@ import {
   WORKERS,
   type Agent,
   type Banner,
+  type Hit,
   type Hotkey,
   type JournalPayload,
   type InitPayload,
@@ -39,6 +40,7 @@ import { Countdown } from './countdown';
 import {
   checkForUpdates,
   connectAgent,
+  forgetLevels,
   removePack,
   saveCsv,
   saveReplay,
@@ -54,6 +56,7 @@ import { registerHotkey, unregisterHotkeys } from './hotkey';
 import { Packs } from './packs';
 import { PageWindow } from './page-window';
 import { Presence } from './presence';
+import { Quests } from './quests';
 import { isQuiet } from './quiet-hours';
 import { RecentMap } from './recent';
 import { Reminders, isQuestion, type ReminderKind } from './reminders';
@@ -75,6 +78,8 @@ const TEST_LINGERS_MS = 6000;
 /** How often to look whether you are at the computer. */
 const PRESENCE_MS = 5000;
 const SNOOZE_MS = 60 * 60_000;
+/** Seconds. An answer within this time counts for the quest. */
+const QUICK_ANSWER = 60;
 
 const MAX_PNG_BYTES = 8_000_000;
 const PNG_HEAD = [0x89, 0x50, 0x4e, 0x47];
@@ -214,6 +219,40 @@ async function main(): Promise<void> {
     send(IPC.achievement, title),
   );
 
+  /** Good news that can wait: nobody needs a notification about it. */
+  const cheer = (head: string, text: string, project?: string): void => {
+    if (!overlay.visible) return;
+    send(IPC.banner, { head, text, cheer: project === undefined ? {} : { project } } satisfies Banner);
+  };
+  const quests = new Quests(
+    join(app.getPath('userData'), 'quests.json'),
+    (kind) => (kind !== 'beats' || store.get('music')) && (kind !== 'strokes' || store.get('officeCat')),
+    (quest, streak) => {
+      cheer('QUEST DONE!', say(quest.text, quest.goal));
+      if (streak === null) return;
+      const days = streak === 1 ? say('See you tomorrow!') : say('{0} days in a row!', streak);
+      cheer('ALL QUESTS DONE!', days);
+      stats.questDay();
+    },
+  );
+  /** Counts something for the quests of today, unless you do not want any. */
+  const quest = (note: (quests: Quests) => void): void => {
+    if (!store.get('quests')) return;
+    note(quests);
+    refreshTraySoon();
+  };
+  /** Counts a finished turn, and celebrates when the bot has reached a new level. */
+  const finish = ({ agent, project }: OverlayEvent): void => {
+    const before = project === undefined ? 0 : stats.level(project);
+    stats.finish(agent, project);
+    quest((today) => {
+      today.add('turns');
+      if (project !== undefined) today.meet('projects', project);
+    });
+    if (project === undefined || stats.level(project) === before) return;
+    cheer('LEVEL UP!', say('{0} is now level {1}', project, stats.level(project)), project);
+  };
+
   const countdown = new Countdown(
     () => {
       send(IPC.deadline, countdown.endsAt);
@@ -238,8 +277,18 @@ async function main(): Promise<void> {
   };
 
   const broadcast = (news: OverlayEvent): void => {
-    const took = news.session === TEST_SESSION ? null : attention.hear(news);
-    const event = took === null ? news : { ...news, took };
+    const testing = news.session === TEST_SESSION;
+    const asked = attention.openFor(news);
+    const took = testing ? null : attention.hear(news);
+    if (news.state === 'working' && asked !== null && asked <= QUICK_ANSWER) {
+      quest((today) => today.add('answers'));
+    }
+    if (news.state === 'done' && !testing) finish(news);
+    const event = {
+      ...news,
+      ...(took === null ? {} : { took }),
+      ...(news.project === undefined || testing ? {} : { level: stats.level(news.project) }),
+    };
     // A whip is momentary, so it never replaces the state a reload should restore.
     if (event.state !== 'whip') {
       const key = `${event.agent}/${event.session}`;
@@ -251,7 +300,7 @@ async function main(): Promise<void> {
       else if (event.state !== 'error' || event.turnOver) lastEvents.delete(key);
     }
     send(IPC.event, event);
-    if (event.session === TEST_SESSION) return;
+    if (testing) return;
     reminders.hear(event);
     journal.hear(event);
     if (needsYou(event) && event.mark !== 'muted' && !overlay.visible) notify(event);
@@ -260,10 +309,7 @@ async function main(): Promise<void> {
       const news = say('Done in {0}!', roughTime(language(), took));
       informAbout(event, say('{0} is done', whoIs(event)), news);
     }
-    if (event.state === 'done') {
-      stats.finish(event.agent);
-      refreshTray();
-    }
+    if (event.state === 'done') refreshTray();
     showWaiting();
   };
 
@@ -289,6 +335,8 @@ async function main(): Promise<void> {
     officeCat: store.get('officeCat'),
     revenge: store.get('revenge'),
     birthday: store.get('birthday'),
+    surprises: store.get('surprises'),
+    lines: store.get('lines'),
     reduceMotion: store.get('reduceMotion'),
     silenceAfter: store.get('silenceAfter'),
     desks: store.get('desks'),
@@ -415,6 +463,13 @@ async function main(): Promise<void> {
       journal.clear();
       refreshTray();
     },
+    forgetLevels: () => {
+      void forgetLevels(say).then((sure) => {
+        if (!sure) return;
+        stats.forgetProjects();
+        refreshTray();
+      });
+    },
     countDown,
     saveReplay: () => send(IPC.captureReplay, null),
     openSettings: (section) => settingsWindow.open(section),
@@ -449,9 +504,14 @@ async function main(): Promise<void> {
       ) as Record<Agent, ReturnType<HookInstaller['status']>>,
       stats: {
         lines: stats.summary(language()),
+        levels: stats.levels(
+          language(),
+          (project) => ruleFor(store.get('projects'), project).mark !== 'hidden',
+        ),
         unlocked: ACHIEVEMENTS.filter((a) => a.reached(stats.totals)).map((a) => a.title),
         locked: ACHIEVEMENTS.filter((a) => !a.reached(stats.totals)),
       },
+      quests: store.get('quests') ? { today: quests.today, streak: quests.streak } : null,
       journal: journal.report(language()),
       openAtLogin: openAtLogin(),
       deadline: countdown.endsAt,
@@ -511,12 +571,28 @@ async function main(): Promise<void> {
   ipcMain.on(IPC.dragMove, () => overlay.dragMove());
   ipcMain.on(IPC.dragEnd, () => overlay.dragEnd());
   ipcMain.on(IPC.toggleMute, () => change({ muted: !store.get('muted') }));
-  ipcMain.on(IPC.recordHit, (_event: IpcMainEvent, combo: unknown) => {
-    stats.hit(typeof combo === 'number' ? combo : 1);
+  ipcMain.on(IPC.recordHit, (_event: IpcMainEvent, hit: Partial<Hit> | null) => {
+    const combo = typeof hit?.combo === 'number' ? hit.combo : 1;
+    const groove = typeof hit?.groove === 'number' ? hit.groove : 0;
+    stats.hit(combo);
+    if (groove > 0) stats.dance(groove);
+    quest((today) => {
+      today.add('whips');
+      today.reach('combo', combo);
+      today.meet('weapons', store.get('weapon'));
+      if (groove > 0) today.add('beats');
+      if (hit?.full === true) today.add('force');
+    });
+    refreshTraySoon();
+  });
+  ipcMain.on(IPC.recordStroke, () => {
+    stats.stroke();
+    quest((today) => today.add('strokes'));
     refreshTraySoon();
   });
   ipcMain.on(IPC.recordCoffee, (_event: IpcMainEvent, endedStrike: unknown) => {
     stats.coffee(endedStrike === true);
+    quest((today) => today.add('coffees'));
     refreshTraySoon();
   });
   ipcMain.on(IPC.openSession, (_event: IpcMainEvent, agent: unknown, session: unknown) => {
@@ -633,6 +709,7 @@ async function main(): Promise<void> {
     if (trayTimer) clearTimeout(trayTimer);
     reminders.clear();
     stats.flush();
+    quests.flush();
     journal.flush();
     tray.destroy();
     void hookServer?.close();

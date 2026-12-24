@@ -24,6 +24,14 @@ export function box(ctx: Ctx, x: number, y: number, w: number, h: number, color:
   ctx.fillRect(x, y, w, h);
 }
 
+/** What is drawn so far, with the lights out. Everything around it stays clear. */
+export function darken(ctx: Ctx, width: number, height: number): void {
+  ctx.save();
+  ctx.globalCompositeOperation = 'source-atop';
+  box(ctx, 0, 0, width, height, 'rgba(10, 10, 32, 0.68)');
+  ctx.restore();
+}
+
 export function drawShadow(ctx: Ctx, x: number, width: number): void {
   const inset = Math.round(width / 9);
   ctx.fillStyle = 'rgba(20, 16, 30, 0.28)';

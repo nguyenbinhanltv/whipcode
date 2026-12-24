@@ -72,6 +72,19 @@ export async function removePack(folder: string, name: string, say: Say): Promis
   return true;
 }
 
+/** Asks before the bots lose what they have earned. */
+export async function forgetLevels(say: Say): Promise<boolean> {
+  const answer = await ask({
+    type: 'question',
+    message: say('Forget the levels of all projects?'),
+    detail: say('Every bot starts at level 1 again. This cannot be undone.'),
+    buttons: [say('Forget'), say('Cancel')],
+    defaultId: 1,
+    cancelId: 1,
+  });
+  return answer === 0;
+}
+
 /** Lets the user choose where a file goes, and shows it there. */
 async function saveFile(
   data: Uint8Array | string,

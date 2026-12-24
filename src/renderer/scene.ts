@@ -2,6 +2,8 @@ import {
   MIN_SCENE_WIDTH,
   SCENE_HEIGHT,
   type Banner,
+  type Hit,
+  type Lines,
   type Mark,
   type Mode,
   type OverlayEvent,
@@ -17,14 +19,16 @@ import { OfficeCat, type Office } from './cat';
 import { Chatter } from './chatter';
 import { Desk, describe, type Room, type Sheets } from './desk';
 import { bandAt } from './dev-art';
+import { FinalBlow, finisherFor, type Finisher } from './finishers';
 import { drawOutlinedText, drawSmallText, drawText, smallTextWidth, textWidth } from './font';
 import { Gauges } from './gauges';
 import { Particles } from './particles';
 import { Play } from './play';
-import { RACK, drawRack } from './props';
+import { RACK, drawNote, drawRack } from './props';
 import type { Outfit } from './seasons';
 import { BOT_COLORS } from './bot-art';
-import { BOT_X, DEV_POS, GROUND, INK, STRIKE, drawShadow, type Ctx } from './stage';
+import { BOT_X, DEV_POS, GROUND, INK, STRIKE, box, drawShadow, type Ctx } from './stage';
+import { Surprises } from './surprises';
 import { clockTime } from './time';
 import { Whip, drawFlashArc } from './whip';
 
@@ -36,11 +40,19 @@ const SHAKE = 0.24;
 
 const COMBO_RESET = 4;
 const OVERCLOCK_AT = 5;
+/** Seconds a whip may be early or late and still be on the beat. */
+const ON_BEAT = 0.1;
+/** Pulled back less than this, a whip is an ordinary one. */
+const LEAST_PULL = 0.15;
 
 const MUG_FOR = 25;
 const BANNER_FOR = 5;
 /** A sign with news stays longer, because you may not be looking yet. */
 const NEWS_FOR = 12;
+/** What is left of a sign when the next one is waiting. */
+const HURRY = 2.5;
+const SIGNS_WAITING = 4;
+const SHOUT_FOR = 1.6;
 /** Seconds. A turn as short as this gets a small celebration. */
 const BRIEF = 15;
 
@@ -48,6 +60,8 @@ const BRIEF = 15;
 const HURT = 0.6;
 /** Between two turns the music goes on for this many seconds. */
 const ENCORE = 8;
+/** What flies about after a hit at full force. */
+const SPLINTERS = ['#ffd166', '#ffffff', '#ff8a3d'];
 /** What flies off the duster. */
 const PLUMES = ['#b5452c', '#eda04a', '#7a2620'];
 
@@ -79,8 +93,23 @@ export interface SessionRow {
 
 /** What happens in the scene that is worth counting. */
 export interface SceneEvents {
-  hit(combo: number): void;
+  hit(hit: Hit): void;
   coffee(endedStrike: boolean): void;
+  stroke(): void;
+}
+
+interface Sign {
+  head: string;
+  title: string;
+  seconds: number;
+  /** When it appears. */
+  onShow?: () => void;
+}
+
+/** Any of them, but not the same as the last time. */
+function another(lines: readonly string[], last: string): string {
+  const others = lines.filter((line) => line !== last);
+  return others[Math.floor(Math.random() * others.length)] ?? last;
 }
 
 /** Owns all scene state. `update` advances time, `draw` paints one frame. */
@@ -94,6 +123,8 @@ export class Scene implements Room {
   private readonly comeback: Whip<Desk>;
   private readonly cat = new OfficeCat();
   private readonly play: Play;
+  private readonly finale: FinalBlow;
+  private readonly trouble: Surprises;
 
   /** Art pixels between the dev and the right-most desk beyond the minimum width. */
   private gap = 0;
@@ -106,13 +137,24 @@ export class Scene implements Room {
   private sinceWork = Number.POSITIVE_INFINITY;
 
   private combo = 0;
+  /** Whips in a row on the beat of the music. */
+  private groove = 0;
+  /** How far the whip is pulled back, and how far it was for the one in the air. Both 0 to 1. */
+  private pulled = 0;
+  private force = 0;
+  /** What the next hit ends with. */
+  private finisher: Finisher | null = null;
+  private shout = { text: '', left: 0 };
   sinceWhip = Number.POSITIVE_INFINITY;
+  /** The last one landed at full force. */
+  private full = false;
   /** Whether this combo has already had its `OVERCLOCKED!` fanfare. */
   private fanfared = false;
 
   time = 0;
   private mugLeft = 0;
   private banner = { head: '', title: '', left: 0, total: BANNER_FOR };
+  private readonly signs: Sign[] = [];
   /** When the countdown ends, in milliseconds. */
   deadline: number | null = null;
   private readonly gauges: Gauges;
@@ -125,6 +167,8 @@ export class Scene implements Room {
   silenceAfter = 5;
   officeCat = true;
   revenge = true;
+  surprises = true;
+  lines: Lines = { shout: [], answer: [], done: [] };
   projects: ProjectRules = {};
 
   constructor(
@@ -150,6 +194,16 @@ export class Scene implements Room {
       (x, y) => this.particles.dust(x, y, 4),
       () => sfx.key(),
     );
+    this.finale = new FinalBlow((kind, offset) => this.finish(kind, offset));
+    this.trouble = new Surprises({
+      remark: (text) => this.currentDesk.say(text),
+      solved: (kind, x, y) => {
+        if (kind === 'printer') this.particles.confetti(x, y, 14, ['#ffffff', '#d8dcea']);
+        else if (kind === 'standup') this.particles.confetti(x, y - 12, 14);
+        else this.particles.sparks(x, y - 12, 8);
+        sfx.fixed();
+      },
+    });
     this.seatEveryone();
   }
 
@@ -183,13 +237,17 @@ export class Scene implements Room {
   }
 
   private row(status: AgentStatus): SessionRow {
-    const { agent, session, canOpen, mark, name, branch, mode, context } = status;
+    const { agent, session, canOpen, mark, name, branch, mode, context, level } = status;
     const project = status.nick ?? status.project;
     const { language } = this;
     const doing =
       describe(status, this) ?? say(language, status.state === 'idle' ? 'resting' : status.state);
     const known = context === null ? doing : say(language, '{0}, {1}% full', doing, context);
-    const text = mode ? `${known}, ${say(language, MODE_TEXTS[mode])}` : known;
+    const text = [
+      known,
+      ...(mode ? [say(language, MODE_TEXTS[mode])] : []),
+      ...(level !== null && level > 1 ? [say(language, 'level {0}', level)] : []),
+    ].join(', ');
     const title = project ?? name ?? agent;
     const color = this.colorOf(status.project) ?? BOT_COLORS[agent].light;
     return { agent, session, color, canOpen, mark, name: branch ? `${title} (${branch})` : title, text };
@@ -211,11 +269,18 @@ export class Scene implements Room {
     return status?.canOpen ? this.row(status) : null;
   }
 
+  /** The lights are out in the whole office. */
+  get powerCut(): boolean {
+    return this.trouble.kind === 'blackout';
+  }
+
   get frameRate(): number {
     if (this.whipping.moving || this.comeback.moving) return 60;
-    if (this.shake > 0 || this.hitstop > 0 || this.hurt > 0) return 60;
+    if (this.shake > 0 || this.hitstop > 0 || this.hurt > 0 || this.finale.active) return 60;
     const { banner, mugLeft, particles, play } = this;
-    const lively = banner.left > 0 || mugLeft > 0 || particles.count > 0 || play.active;
+    const dancing = this.sinceWhip < COMBO_RESET && this.sfx.offBeat !== null;
+    const lively =
+      banner.left > 0 || mugLeft > 0 || particles.count > 0 || play.active || this.trouble.active || dancing;
     return Math.max(lively ? 30 : 12, this.officeCat ? this.cat.frameRate : 0, ...this.desks.map((desk) => desk.frameRate));
   }
 
@@ -254,6 +319,8 @@ export class Scene implements Room {
 
   recovered(desk: Desk): void {
     this.chatter.recovered(desk.agent, desk.temper.onStrike ? 'refuse' : 'reply');
+    const { answer } = this.lines;
+    if (answer.length > 0 && !desk.temper.onStrike) desk.tell(another(answer, ''));
   }
 
   // -- What happens ---------------------------------------------------------
@@ -283,13 +350,14 @@ export class Scene implements Room {
   }
 
   celebrate(title: Text): void {
-    this.showBanner('ACHIEVEMENT!', say(this.language, title), BANNER_FOR);
-    this.sfx.unlock();
+    const onShow = (): void => this.sfx.unlock();
+    this.showBanner({ head: 'ACHIEVEMENT!', title: say(this.language, title), seconds: BANNER_FOR, onShow });
   }
 
   /** Today is your birthday. */
   congratulate(): void {
-    this.showBanner('HAPPY BIRTHDAY!', say(this.language, 'Have a great day!'), NEWS_FOR);
+    const title = say(this.language, 'Have a great day!');
+    this.showBanner({ head: 'HAPPY BIRTHDAY!', title, seconds: NEWS_FOR });
     this.particles.confetti(BOT_X, 46, 45);
     this.particles.confetti(DEV_POS.x + 27 - this.gap, 40, 45);
     this.sfx.birthday();
@@ -302,22 +370,47 @@ export class Scene implements Room {
     this.cat.stroke();
     this.particles.hearts(head.x, head.y, 4);
     this.sfx.purr();
+    this.events.stroke();
     return true;
+  }
+
+  /** Returns whether there was something to fix at this point. */
+  fix(x: number, y: number): boolean {
+    return this.trouble.fix(x - this.gap, y);
   }
 
   /** The countdown is over. */
   alarm(): void {
-    this.showBanner('DEADLINE!', say(this.language, 'Time is up!'), BANNER_FOR);
+    // This one cannot wait.
+    this.banner.left = 0;
+    this.showBanner({ head: 'DEADLINE!', title: say(this.language, 'Time is up!'), seconds: BANNER_FOR });
     this.sfx.alarm();
   }
 
   /** A sign with news from the main process. */
-  announce({ head, text }: Banner): void {
-    this.showBanner(head, text, NEWS_FOR);
+  announce({ head, text, cheer }: Banner): void {
+    if (!cheer) return this.showBanner({ head, title: text, seconds: NEWS_FOR });
+    const onShow = (): void => {
+      this.sfx.unlock();
+      const { project } = cheer;
+      const desk = this.desks.find(({ status }) => status?.project === project);
+      if (project === undefined) this.particles.confetti(DEV_POS.x + 27 - this.gap, 40, 30);
+      else if (desk) this.particles.confetti(BOT_X + desk.offset, 46, 45);
+    };
+    this.showBanner({ head, title: text, seconds: BANNER_FOR, onShow });
   }
 
-  private showBanner(head: string, title: string, seconds: number): void {
+  /** One sign after the other. */
+  private showBanner(sign: Sign): void {
+    if (this.banner.left <= 0) return this.raise(sign);
+    this.signs.push(sign);
+    if (this.signs.length > SIGNS_WAITING) this.signs.shift();
+    this.banner.left = Math.min(this.banner.left, HURRY);
+  }
+
+  private raise({ head, title, seconds, onShow }: Sign): void {
     this.banner = { head, title, left: seconds, total: seconds };
+    onShow?.();
   }
 
   /** Context and limits, as Claude Code reports them. The bot speaks up when they run low. */
@@ -331,12 +424,47 @@ export class Scene implements Room {
 
   /** At the desk under `x`, or else at the one that matters most. */
   whip(x?: number): void {
-    const clicked =
-      x === undefined ? undefined : this.desks.find((desk) => desk.covers(x - this.gap));
-    this.combo += 1;
+    const clicked = x === undefined ? undefined : this.deskAt(x);
+    this.swing(clicked ?? this.currentDesk, 0);
+  }
+
+  private deskAt(x: number): Desk | undefined {
+    return this.desks.find((desk) => desk.covers(x - this.gap));
+  }
+
+  /** Whether you can take the whip in your own hand here. */
+  grips(x: number): boolean {
+    return x < DEV_ROOM && !this.deskAt(x);
+  }
+
+  /** You pull the whip back, from 0 to 1. */
+  pull(power: number): void {
+    this.pulled = power < LEAST_PULL ? 0 : power;
+    this.whipping.pull(this.pulled);
+  }
+
+  /** You let go of it. */
+  release(): void {
+    const force = this.pulled;
+    this.pull(0);
+    this.swing(this.currentDesk, force);
+  }
+
+  private swing(desk: Desk, force: number): void {
+    const { offBeat } = this.sfx;
+    const onBeat = offBeat !== null && Math.abs(offBeat) <= ON_BEAT;
+    this.groove = onBeat ? this.groove + 1 : 0;
+    if (onBeat) this.sfx.groove(this.groove);
+    const before = this.combo;
+    this.combo += force >= 1 ? 2 : 1;
+    this.finisher = finisherFor(before, this.combo) ?? this.finisher;
+    this.force = force;
+    const { shout } = this.lines;
+    if (shout.length > 0) this.shout = { text: another(shout, this.shout.text), left: SHOUT_FOR };
     this.chatter.whip();
     this.sinceWhip = 0;
-    this.whipping.crack(clicked ?? this.currentDesk, this.combo > 1);
+    if (force > 0) this.whipping.release(desk);
+    else this.whipping.crack(desk, this.combo > 1);
   }
 
   private get currentDesk(): Desk {
@@ -354,6 +482,7 @@ export class Scene implements Room {
     this.chatter.hear(brief ? { ...event, state: 'idle' } : event);
     const at = this.deskOf(event);
     if (slept && event.newTurn) at?.say('Good morning!');
+    if (state === 'done' && this.lines.done.length > 0) at?.tell(another(this.lines.done, ''));
     const x = BOT_X + (at ?? this.desks[0]).offset;
     if (state === 'idle' && event.label) {
       this.sfx.news('question');
@@ -392,10 +521,16 @@ export class Scene implements Room {
     this.time += dt;
     this.mugLeft -= dt;
     this.banner.left -= dt;
-    this.sinceWhip += dt;
+    if (this.banner.left <= 0) {
+      const next = this.signs.shift();
+      if (next) this.raise(next);
+    }
+    this.shout.left -= dt;
+    // Holding the whip back is part of the combo.
+    if (this.pulled === 0) this.sinceWhip += dt;
     if (this.sinceWhip > COMBO_RESET) {
-      this.combo = 0;
-      this.fanfared = false;
+      this.combo = this.groove = 0;
+      this.fanfared = this.full = false;
     }
     this.shake = Math.max(0, this.shake - dt);
     this.arc = Math.max(0, this.arc - dt);
@@ -406,13 +541,17 @@ export class Scene implements Room {
     this.whipping.update(dt);
     this.avenge();
     this.comeback.update(dt);
+    this.finale.update(dt);
     for (const desk of this.desks) {
+      desk.standing = this.trouble.kind === 'standup';
       desk.arm = this.comeback.moving && desk === this.comeback.target ? this.reaching : null;
       desk.update(dt);
     }
     this.play.update(dt, this.desks);
     if (this.officeCat) this.cat.update(dt, this.office);
     const busy = this.desks.some(({ status }) => status?.state === 'working');
+    const asked = this.desks.some((desk) => desk.needsYou);
+    this.trouble.update(dt, { ...this.office, carefree: this.surprises && busy && !asked });
     this.sinceWork = busy ? 0 : this.sinceWork + dt;
     this.sfx.accompany(this.sinceWork < ENCORE);
     this.particles.update(dt);
@@ -455,23 +594,45 @@ export class Scene implements Room {
   private strike(desk: Desk): void {
     // A feather only tickles, and wind only cools.
     const gentle = this.weapon === 'feather' || this.weapon === 'fan';
-    this.hitstop = gentle ? 0 : HITSTOP;
-    this.shake = gentle || this.calm ? 0 : SHAKE;
+    const { force } = this;
+    this.force = 0;
+    this.hitstop = gentle ? 0 : HITSTOP * (1 + force * 0.6);
+    this.shake = gentle || this.calm ? 0 : SHAKE * (1 + force * 0.6);
     this.arc = this.weapon === 'whip' && !this.calm ? FLASH_ARC : 0;
     desk.hit();
     if (!gentle) this.cat.startle();
     if (this.weapon === 'duster') {
       this.particles.confetti(desk.offset + STRIKE.x, STRIKE.y - 8, 12, PLUMES);
     }
-    this.events.hit(this.combo);
+    if (force >= 1) this.particles.confetti(desk.offset + STRIKE.x + 6, STRIKE.y, 16, SPLINTERS);
+    this.full = force >= 1;
+    this.events.hit({ combo: this.combo, groove: this.groove, full: this.full });
     this.particles.clearSnores();
     this.sfx.hit(this.weapon, Math.min(1, this.combo / OVERCLOCK_AT), desk.agent);
     if (this.overclocked && !this.fanfared) {
       this.fanfared = true;
       this.sfx.overclock();
-    } else if (this.combo > 1) {
+    } else if (this.combo > 1 && this.groove === 0) {
       this.sfx.combo(this.combo);
     }
+    if (this.finisher) this.finale.start(this.finisher, desk.offset);
+    this.finisher = null;
+  }
+
+  /** The big ending of a combo comes down on a desk. */
+  private finish(kind: Finisher, offset: number): void {
+    const x = offset + BOT_X;
+    this.shake = this.calm ? 0 : SHAKE * 1.5;
+    this.desks.find((desk) => desk.offset === offset)?.jump();
+    if (kind === 'lightning') {
+      this.particles.soot(x, 44, 10);
+      this.particles.sparks(x, 56, 10);
+    } else {
+      this.particles.dust(x - 26, GROUND - 14, 12);
+      this.particles.dust(x + 26, GROUND - 14, 12);
+    }
+    this.cat.startle();
+    this.sfx.finish(kind);
   }
 
   // -- Drawing --------------------------------------------------------------
@@ -513,6 +674,11 @@ export class Scene implements Room {
       this.play.draw(ctx, this.time);
       if (this.officeCat) this.cat.draw(ctx);
       if (this.comeback.moving && !this.comeback.behindDev) this.drawComeback(ctx);
+    });
+    this.trouble.dim(ctx, MIN_SCENE_WIDTH + this.gap, SCENE_HEIGHT);
+    onBotSide(() => {
+      this.trouble.draw(ctx, this.calm);
+      this.finale.draw(ctx, this.calm);
       if (this.arc > 0) {
         ctx.translate(whipping.target.offset, 0);
         drawFlashArc(ctx, this.arc / FLASH_ARC);
@@ -523,6 +689,8 @@ export class Scene implements Room {
     });
     // The HUD sits near the edge, so the shake would push it out of the window.
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (this.pulled > 0) this.drawForce(ctx);
+    this.drawShout(ctx);
     this.drawCombo(ctx);
     this.drawBanner(ctx);
   }
@@ -585,7 +753,51 @@ export class Scene implements Room {
     drawText(ctx, title, x + 5, y + 11, INK);
   }
 
+  /** What you shout, in a bubble of the dev's own. */
+  private drawShout(ctx: Ctx): void {
+    const { text, left } = this.shout;
+    if (left <= 0 || this.banner.left > 0) return;
+    const width = textWidth(text) + 8;
+    const x = Math.max(8, Math.min(DEV_POS.x + 62, MIN_SCENE_WIDTH + this.gap - width - 2));
+    const y = 36;
+    box(ctx, x, y - 1, width, 14, INK);
+    box(ctx, x - 1, y, width + 2, 12, INK);
+    box(ctx, x - 4, y + 8, 4, 5, INK);
+    box(ctx, x, y, width, 12, '#ffffff');
+    box(ctx, x - 2, y + 8, 3, 2, '#ffffff');
+    box(ctx, x - 3, y + 10, 2, 1, '#ffffff');
+    drawText(ctx, text, x + 4, y + 2, INK);
+  }
+
+  /** How far the whip is pulled back. */
+  private drawForce(ctx: Ctx): void {
+    const x = DEV_POS.x + 70;
+    const y = 52;
+    const full = this.pulled >= 1;
+    const lit = full && (this.calm || Math.floor(this.time * 10) % 2 === 0);
+    const height = Math.round(28 * this.pulled);
+    box(ctx, x - 1, y - 1, 7, 30, INK);
+    box(ctx, x, y, 5, 28, '#4a4f66');
+    box(ctx, x, y + 28 - height, 5, height, lit ? '#ffffff' : full ? '#ff5a5f' : '#ffd166');
+    if (full) drawOutlinedText(ctx, 'MAX', x - 6, y - 11, '#ffd166', INK);
+  }
+
+  /** The last whip was a special one, or you are on the beat. */
+  private drawPraise(ctx: Ctx): void {
+    const { offBeat } = this.sfx;
+    if (offBeat !== null) {
+      const near = Math.max(0, 1 - Math.abs(offBeat) / 0.2);
+      drawNote(ctx, 63, 31 - Math.round(near * 4), Math.abs(offBeat) <= ON_BEAT);
+    }
+    const praise = [
+      ...(this.full ? ['FULL FORCE!'] : []),
+      ...(this.groove > 0 ? [`ON BEAT x${this.groove}`] : []),
+    ].join(' ');
+    if (praise) drawOutlinedText(ctx, praise, 4, 4, '#8fe3ff', INK);
+  }
+
   private drawCombo(ctx: Ctx): void {
+    if (this.combo > 0) this.drawPraise(ctx);
     if (this.combo < 2) return;
     const pop = this.sinceWhip < 0.1 ? -1 : 0;
     const x = 4;

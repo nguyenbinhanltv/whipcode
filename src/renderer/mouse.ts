@@ -12,6 +12,8 @@ const BUBBLE_REACH = 50;
 /** How far from a drawn pixel, in art pixels, a click still counts. */
 const HIT_SLOP = 2;
 const HIT_ALPHA = 128;
+/** Pulled back this far, in art pixels, the whip lands at full force. */
+const PULL_FOR = 46;
 /** How far the dev's clickable area reaches from the edge of the screen, in art pixels. */
 const DEV_REACH = 96;
 
@@ -97,16 +99,27 @@ function overScene(
   return false;
 }
 
+/** What your hands do. */
+interface Hands {
+  onWhip(x?: number): void;
+  /** The whip has been pulled further, or less far. */
+  onPull(): void;
+  /** You have let go of the whip. */
+  onRelease(): void;
+  onCoffee(): void;
+}
+
 /** Click-through, hover toolbar and dragging. */
 export function wireMouse(
   ctx: CanvasRenderingContext2D,
   scene: Scene,
-  onWhip: (x?: number) => void,
-  onCoffee: () => void,
+  { onWhip, onPull, onRelease, onCoffee }: Hands,
 ): void {
   const api = window.whipper;
   let interactive = false;
   let dragging = false;
+  /** Where you have taken hold of the whip. */
+  let grip: { x: number; y: number } | null = null;
   let hideTimer = 0;
 
   const setInteractive = (next: boolean): void => {
@@ -190,7 +203,7 @@ export function wireMouse(
 
   // The main process forwards mouse moves even while clicks fall through to what is below.
   document.addEventListener('mousemove', (event) => {
-    if (dragging) return;
+    if (dragging || grip) return;
     const onToolbar = overToolbar(event);
     const hit = onToolbar || over(event);
     setInteractive(hit);
@@ -202,7 +215,7 @@ export function wireMouse(
     else if (toolbar.classList.contains('visible')) hideToolbarSoon();
   });
   document.documentElement.addEventListener('mouseleave', () => {
-    if (dragging) return;
+    if (dragging || grip) return;
     setInteractive(false);
     hideToolbarSoon();
   });
@@ -210,7 +223,27 @@ export function wireMouse(
   canvas.addEventListener('pointerdown', (event) => {
     if (event.button !== 0 || !over(event)) return;
     const { x, y } = toScene(event.clientX, event.clientY);
-    if (!open(scene.openableAt(x, y)) && !scene.stroke(x, y)) onWhip(x);
+    if (open(scene.openableAt(x, y)) || scene.fix(x, y) || scene.stroke(x, y)) return;
+    if (!scene.grips(x)) return onWhip(x);
+    // The whip is in your hand now: pull it back as far as you like, and let go.
+    grip = { x, y };
+    canvas.setPointerCapture(event.pointerId);
+  });
+  canvas.addEventListener('pointermove', (event) => {
+    if (!grip) return;
+    const { x, y } = toScene(event.clientX, event.clientY);
+    scene.pull(Math.min(1, Math.hypot(x - grip.x, y - grip.y) / PULL_FOR));
+    onPull();
+  });
+  canvas.addEventListener('pointerup', () => {
+    if (!grip) return;
+    grip = null;
+    onRelease();
+  });
+  canvas.addEventListener('lostpointercapture', () => {
+    if (!grip) return;
+    grip = null;
+    scene.pull(0);
   });
 
   handle.addEventListener('pointerdown', (event) => {

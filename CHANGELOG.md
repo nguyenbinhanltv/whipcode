@@ -2,7 +2,23 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
-## [0.10.0] - 2026-12-24
+## [0.11.0] - 2026-12-24
+
+### Added
+
+- Bots gain levels: one for each project, with a badge on the desk
+- Three small quests every day, and a count of your good days in a row
+- Lightning for a combo of 10, and a big stamp for every 25
+- Pull the whip back with the mouse and let go. At full force it counts twice
+- Whip to the beat of the music
+- Surprises: a paper jam, a power cut and a standup meeting. You can turn them off
+- Your own lines for you and the bots
+- Six achievements
+
+### Changed
+
+- Signs wait for each other instead of replacing the one that is up
+
 
 ### Added
 
@@ -177,6 +193,7 @@ Not published as a release.
 - A local hook server that follows Claude Code, Codex, Grok Build and Antigravity, with one state per session
 - Generated sounds and beep voices
 
+[0.11.0]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.11.0
 [0.10.0]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.10.0
 [0.9.0]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.9.0
 [0.8.0]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.8.0

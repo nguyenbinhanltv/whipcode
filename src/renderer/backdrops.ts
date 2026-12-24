@@ -1,5 +1,5 @@
 import { MIN_SCENE_WIDTH, SCENE_HEIGHT, type Backdrop } from '../shared/types';
-import { INK, box, type Ctx } from './stage';
+import { INK, box, darken, type Ctx } from './stage';
 
 /** Top of the wall behind the characters. Bubbles and tabs may stick out above it. */
 const TOP = 12;
@@ -168,11 +168,11 @@ export class BackdropLayer {
   }
 
   /** `deskWidth` is how far the desks reach from the right edge. */
-  draw(deskWidth: number, time: number, dark: boolean, cat: boolean): void {
+  draw(deskWidth: number, time: number, dark: boolean, cat: boolean, powerCut: boolean): void {
     const { kind, canvas, ctx } = this;
     const { width } = canvas;
     const step = kind === 'none' || kind === 'cafe' ? 0 : Math.floor(time * PACE);
-    const key = [kind, width, deskWidth, step, dark, cat].join();
+    const key = [kind, width, deskWidth, step, dark, cat, powerCut].join();
     if (key === this.shown) return;
     this.shown = key;
     ctx.clearRect(0, 0, width, SCENE_HEIGHT);
@@ -192,6 +192,7 @@ export class BackdropLayer {
       ctx.restore();
       this.trim(x, wide);
     }
+    if (powerCut) darken(ctx, width, SCENE_HEIGHT);
   }
 
   /** A dark edge around the wall, with its corners cut. */

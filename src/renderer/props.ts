@@ -385,6 +385,25 @@ export function drawMode(ctx: Ctx, mode: Mode, time: number, calm: boolean): voi
   plot(ctx, rows, dimmed ? { ...palette, r: '#9c2430', w: '#c4606a' } : palette, 149, 84);
 }
 
+/** A note that hops with the music. */
+export function drawNote(ctx: Ctx, x: number, y: number, lit: boolean): void {
+  plot(ctx, ['..nnnn', '..n..n', '..n..n', '.nn.nn', 'nnnnnn', '.n..n.'], { n: lit ? '#ffd166' : '#8a90a8' }, x, y);
+}
+
+/** What a bot has earned in this project: bronze, then silver, then gold. */
+export function drawLevel(ctx: Ctx, level: number): void {
+  const [light, dark] =
+    level >= 7 ? ['#ffd166', '#c98a1a'] : level >= 4 ? ['#dfe4f2', '#8a90a8'] : ['#e8a56a', '#9c5f34'];
+  const text = String(level);
+  const width = smallTextWidth(text) + 4;
+  const left = 100 - Math.floor(width / 2);
+  box(ctx, left - 1, 81, width + 2, 9, INK);
+  box(ctx, left, 80, width, 11, INK);
+  box(ctx, left, 81, width, 9, light);
+  box(ctx, left, 89, width, 1, dark);
+  drawSmallText(ctx, text, left + 2, 83, INK);
+}
+
 export function drawLamp(ctx: Ctx): void {
   for (const [inset, alpha] of [
     [0, 0.08],
