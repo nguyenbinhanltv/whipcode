@@ -19,7 +19,16 @@ export interface OverlayEvent {
   activity?: Activity;
   /** You just sent a prompt, so the clock starts again. */
   newTurn?: boolean;
+  /** The turn is over, although it did not end well. */
+  turnOver?: boolean;
+  /** Why the turn failed, when the reason has a picture of its own. */
+  problem?: Problem;
+  /** The app this session runs in is known and can be brought to the front. */
+  canOpen?: boolean;
 }
+
+/** Out of usage, no access to the account, or trouble on the other end. */
+export type Problem = 'limit' | 'account' | 'server';
 
 /** Work that looks like something other than typing. */
 export type Activity = 'read' | 'web';
@@ -45,6 +54,10 @@ export interface OverlaySettings {
   /** A tick for every key the bot hits. */
   typing: boolean;
   weapon: Weapon;
+  /** No flashes and no shaking, also when the system does not ask for it. */
+  reduceMotion: boolean;
+  /** Minutes without news before a busy session counts as silent, or 0 for never. */
+  silenceAfter: number;
 }
 
 /**
@@ -71,12 +84,14 @@ export interface WhipperApi {
   init(): Promise<InitPayload>;
   onEvent(listener: (event: OverlayEvent) => void): void;
   onSettings(listener: (settings: OverlaySettings) => void): void;
-  /** A question has been waiting for a while. */
+  /** A question has been waiting, or a busy session has been silent, for a while. */
   onReminder(listener: (event: OverlayEvent) => void): void;
   onAchievement(listener: (title: string) => void): void;
   /** For the statistics: a hit with its combo count, or a coffee that ended a strike or not. */
   recordHit(combo: number): void;
   recordCoffee(endedStrike: boolean): void;
+  /** Brings the app a session runs in to the front. */
+  openSession(agent: Agent, session: string): void;
   setInteractive(interactive: boolean): void;
   dragStart(): void;
   dragMove(): void;
@@ -93,6 +108,7 @@ export const IPC = {
   achievement: 'whipper:achievement',
   recordHit: 'whipper:record-hit',
   recordCoffee: 'whipper:record-coffee',
+  openSession: 'whipper:open-session',
   setInteractive: 'whipper:set-interactive',
   dragStart: 'whipper:drag-start',
   dragMove: 'whipper:drag-move',

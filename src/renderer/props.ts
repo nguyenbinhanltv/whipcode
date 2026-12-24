@@ -1,4 +1,4 @@
-import type { Activity, Weapon } from '../shared/types';
+import type { Activity, Problem, Weapon } from '../shared/types';
 import type { AgentStatus } from './agents';
 import { drawSmallText, smallTextWidth } from './font';
 import { BOT_COLORS } from './sprites';
@@ -141,6 +141,90 @@ export function drawActivity(ctx: Ctx, activity: Activity, time: number): void {
   plot(ctx, MAGNIFIER, { h: '#ffd166', g: 'rgba(190, 228, 255, 0.55)', w: '#ffffff', n: '#8a5529' }, x, y);
 }
 
+/** Where the bot's side has room for something floating next to its head. */
+const FLOAT = { x: 86, y: 58 } as const;
+
+/** A stopwatch with a running hand, for a session that has gone quiet. */
+export function drawStopwatch(ctx: Ctx, time: number): void {
+  const x = FLOAT.x;
+  const y = FLOAT.y + 2;
+  box(ctx, x - 2, y - 11, 5, 3, INK);
+  box(ctx, x - 1, y - 10, 3, 3, '#ffd166');
+  for (let dy = -8; dy <= 8; dy++) {
+    for (let dx = -8; dx <= 8; dx++) {
+      const distance = Math.hypot(dx, dy);
+      if (distance > 8.4) continue;
+      box(ctx, x + dx, y + dy, 1, 1, distance > 7.4 ? INK : distance > 5.8 ? '#ffd166' : '#ffffff');
+    }
+  }
+  for (const [dx, dy] of [[0, -5], [5, 0], [0, 5], [-5, 0]] as const) {
+    box(ctx, x + dx, y + dy, 1, 1, '#9aa0b0');
+  }
+  const angle = Math.floor(time) * (Math.PI / 6);
+  for (let i = 0; i <= 4; i++) {
+    const [dx, dy] = [Math.round(Math.sin(angle) * i), Math.round(-Math.cos(angle) * i)];
+    box(ctx, x + dx, y + dy, 1, 1, i === 0 ? INK : '#e02b3c');
+  }
+}
+
+const PROBLEM_ART: Record<Problem, { rows: Bitmap; palette: Palette }> = {
+  // A battery with one sliver left.
+  limit: {
+    rows: [
+      'wwwwwwwwwwwwww..',
+      'w............w..',
+      'w.rr.........www',
+      'w.rr.........www',
+      'w.rr.........www',
+      'w.rr.........www',
+      'w............w..',
+      'wwwwwwwwwwwwww..',
+    ],
+    palette: { w: '#ffffff', r: '#ff4d4d', '.': '#3a3f52' },
+  },
+  // A padlock.
+  account: {
+    rows: [
+      '...gggggg...',
+      '..gg....gg..',
+      '..gg....gg..',
+      '..gg....gg..',
+      'yyyyyyyyyyyy',
+      'yyyyykkyyyyy',
+      'yyyykkkkyyyy',
+      'yyyyykkyyyyy',
+      'yyyyykkyyyyy',
+      'dddddddddddd',
+    ],
+    palette: { g: '#c4c9d8', y: '#ffd166', d: '#d9a441', k: '#2b2130' },
+  },
+  // A cloud with a thunderbolt.
+  server: {
+    rows: [
+      '......wwwww.....',
+      '....wwwwwwwww...',
+      '..wwwwwwwwwwwww.',
+      '.wwwwwwwwwwwwwww',
+      'wwwwwwwwwwwwwwww',
+      'gggggggyyygggggg',
+      '......yyy.......',
+      '.....yyyyy......',
+      '.......yy.......',
+      '......yy........',
+      '......y.........',
+    ],
+    palette: { w: '#ffffff', g: '#b9c0d4', y: '#ffd166' },
+  },
+};
+
+export function drawProblem(ctx: Ctx, problem: Problem, time: number): void {
+  const { rows, palette } = PROBLEM_ART[problem];
+  // The last bar of the battery blinks.
+  const low = problem === 'limit' && Math.floor(time * 2) % 2 === 0;
+  const shown = low ? { ...palette, r: '#3a3f52' } : palette;
+  plot(ctx, rows, shown, FLOAT.x - 1, FLOAT.y + Math.round(Math.sin(time * 2)));
+}
+
 /** The bot's demands, on a stick next to it. */
 export function drawStrikeSign(ctx: Ctx, time: number): void {
   const tilt = Math.floor(time * 2) % 2;
@@ -217,7 +301,12 @@ export function drawBlossom(ctx: Ctx): void {
 export const RACK = { x: 78, y: 68, width: 13, height: 28, lights: 12 } as const;
 
 /** A small server rack with one light per session. */
-export function drawRack(ctx: Ctx, sessions: readonly AgentStatus[], time: number): void {
+export function drawRack(
+  ctx: Ctx,
+  sessions: readonly AgentStatus[],
+  time: number,
+  calm: boolean,
+): void {
   const { x, y, width, height, lights } = RACK;
   box(ctx, x - 1, y - 1, width + 2, height + 2, INK);
   box(ctx, x, y, width, height, '#454b60');
@@ -227,7 +316,7 @@ export function drawRack(ctx: Ctx, sessions: readonly AgentStatus[], time: numbe
     const top = y + 3 + Math.floor(i / 2) * 4;
     const session = sessions[i];
     box(ctx, left, top, 4, 3, '#2a2e3d');
-    if (session) box(ctx, left, top, 4, 3, lightColor(session, time, i));
+    if (session) box(ctx, left, top, 4, 3, lightColor(session, calm ? 0 : time, i));
   }
 }
 

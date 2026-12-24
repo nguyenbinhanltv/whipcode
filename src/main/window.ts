@@ -48,12 +48,7 @@ export class OverlayWindow {
 
     this.applyAlwaysOnTop();
     this.applyLook();
-    if (mac) {
-      this.win.setVisibleOnAllWorkspaces(true, {
-        visibleOnFullScreen: true,
-        skipTransformProcessType: true,
-      });
-    }
+    this.applySpaces();
     this.setInteractive(false);
 
     this.win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -99,6 +94,15 @@ export class OverlayWindow {
   applyAlwaysOnTop(): void {
     // "screen-saver" keeps the overlay above full-screen apps and the Windows taskbar.
     this.win.setAlwaysOnTop(this.store.get('alwaysOnTop'), 'screen-saver');
+  }
+
+  /** On every desktop, and over full-screen apps unless the user would rather not. */
+  applySpaces(): void {
+    if (process.platform !== 'darwin') return;
+    this.win.setVisibleOnAllWorkspaces(true, {
+      visibleOnFullScreen: !this.store.get('hideOverFullScreen'),
+      skipTransformProcessType: true,
+    });
   }
 
   /** Opacity and whether screen recordings can see the overlay. */

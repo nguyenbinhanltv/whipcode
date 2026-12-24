@@ -104,7 +104,7 @@ body {
   color: var(--paper);
   font: 12px/18px ui-monospace, 'Cascadia Mono', Consolas, monospace;
   white-space: nowrap;
-  pointer-events: none;
+  cursor: default;
   visibility: hidden;
 }
 
@@ -122,4 +122,14 @@ body {
   width: 8px;
   height: 8px;
   margin-right: 7px;
+}
+
+#sessions .open {
+  cursor: pointer;
+}
+
+#sessions .open:hover {
+  margin: 0 -8px;
+  padding: 0 8px;
+  background: var(--accent);
 }

@@ -20,10 +20,11 @@ import {
 } from '../shared/types';
 import { HookInstaller, TARGETS } from './hook-installer';
 import { startHookServer, type HookServer } from './hook-server';
+import { HostApps } from './host-apps';
 import { registerWhipHotkey, unregisterHotkeys } from './hotkey';
 import { isQuiet } from './quiet-hours';
 import { RecentMap } from './recent';
-import { Reminders, isQuestion } from './reminders';
+import { Reminders, isQuestion, type ReminderKind } from './reminders';
 import { ACHIEVEMENTS, Stats } from './stats';
 import { Store, resolvePort, type StoreData } from './store';
 import { AppTray } from './tray';
@@ -83,22 +84,35 @@ async function main(): Promise<void> {
     if (!win.isDestroyed()) win.webContents.send(channel, payload);
   };
 
-  /** Tells you about a question while the overlay is hidden and cannot. */
-  const notify = ({ agent, project }: OverlayEvent): void => {
+  const hosts = new HostApps();
+
+  /** Tells you what a session needs while the overlay is hidden and cannot. */
+  const notify = (event: OverlayEvent, kind: ReminderKind = 'question'): void => {
     if (!Notification.isSupported()) return;
+    const { agent, project, label } = event;
+    const { name } = TARGETS[agent];
+    const news =
+      kind === 'silence'
+        ? `No news for ${store.get('silenceAfter')} minutes. Something may be stuck.`
+        : (label ?? 'Need input!');
     const notification = new Notification({
-      title: `${TARGETS[agent].name} needs you`,
-      body: project ? `There is a question waiting in ${project}.` : 'There is a question waiting.',
+      title: kind === 'silence' ? `${name} has gone quiet` : `${name} needs you`,
+      body: project ? `${project}: ${news}` : news,
       silent: store.get('muted') || quiet,
     });
-    notification.on('click', () => overlay.show());
+    notification.on('click', () => {
+      if (!hosts.show(event)) overlay.show();
+    });
     notification.on('failed', (_event, error) => console.warn('[notify]', error));
     notification.show();
   };
-  const reminders = new Reminders((event) => {
-    if (overlay.visible) send(IPC.reminder, event);
-    else notify(event);
-  });
+  const reminders = new Reminders(
+    (event, kind) => {
+      if (overlay.visible) send(IPC.reminder, event);
+      else notify(event, kind);
+    },
+    () => store.all,
+  );
 
   const stats = new Stats(join(app.getPath('userData'), 'stats.json'), (title) =>
     send(IPC.achievement, title),
@@ -108,13 +122,13 @@ async function main(): Promise<void> {
     // A whip is momentary, so it never replaces the state a reload should restore.
     if (event.state !== 'whip') {
       const key = `${event.agent}/${event.session}`;
-      const lasting = event.state === 'working' || (event.state === 'idle' && event.label);
+      const lasting = event.state === 'working' || isQuestion(event) || event.problem;
       if (lasting) lastEvents.set(key, event);
       else lastEvents.delete(key);
     }
     send(IPC.event, event);
     reminders.hear(event);
-    if (isQuestion(event) && !overlay.visible) notify(event);
+    if ((isQuestion(event) || event.problem) && !overlay.visible) notify(event);
     if (event.state === 'done') {
       stats.finish(event.agent);
       refreshTray();
@@ -137,12 +151,15 @@ async function main(): Promise<void> {
     voice: store.get('voice'),
     typing: store.get('typing'),
     weapon: store.get('weapon'),
+    reduceMotion: store.get('reduceMotion'),
+    silenceAfter: store.get('silenceAfter'),
   });
   const change = (changes: Partial<StoreData>): void => {
     store.update(changes);
     if ('quietHours' in changes) quiet = isQuiet(store.get('quietHours'));
     if ('hotkey' in changes) hotkeyActive = registerWhipHotkey(store.get('hotkey'), whip);
     if ('alwaysOnTop' in changes) overlay.applyAlwaysOnTop();
+    if ('hideOverFullScreen' in changes) overlay.applySpaces();
     if ('opacity' in changes || 'hideFromCapture' in changes) overlay.applyLook();
     if ('size' in changes) overlay.applySize();
     send(IPC.settings, settings());
@@ -279,6 +296,11 @@ async function main(): Promise<void> {
     stats.coffee(endedStrike === true);
     refreshTraySoon();
   });
+  ipcMain.on(IPC.openSession, (_event: IpcMainEvent, agent: unknown, session: unknown) => {
+    if (AGENTS.includes(agent as Agent) && typeof session === 'string') {
+      hosts.show({ agent: agent as Agent, session });
+    }
+  });
   ipcMain.on(IPC.hide, () => overlay.hide());
 
   // Rebuilding the menu for every hit of a combo would be wasteful.
@@ -303,7 +325,10 @@ async function main(): Promise<void> {
   });
 
   try {
-    hookServer = await startHookServer(port, broadcast);
+    hookServer = await startHookServer(port, (event, hostApp) => {
+      if (process.platform === 'darwin') hosts.remember(event, hostApp);
+      broadcast(hosts.has(event) ? { ...event, canOpen: true } : event);
+    });
     hookStatus = `Hooks: ${hookServer.url.replace('http://', '')}`;
     console.log(`[hooks] listening on ${hookServer.url}`);
   } catch (error) {

@@ -2,6 +2,28 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.3.0] - 2026-12-24
+
+### Added
+
+- Questions say what they are about: `Allow Bash?`, `Approve the plan?`, `Question for you`
+- Failed turns say why, with a picture: an empty battery for a usage limit, a padlock for sign-in and billing, a
+  storm cloud for server errors. The first two stay until the session goes on
+- A stopwatch and one reminder when a busy session has been silent for 5 minutes. You can change the time
+- Click the speech bubble, a line in the session list or a notification to bring the session's app to the front
+  (macOS)
+- No flashes and shaking when the system asks for reduced motion, or when you choose so in the menu
+- **Hide over Full-Screen Apps** in the menu (macOS)
+
+### Changed
+
+- The hooks now say which app a session runs in. Choose **Connect Agents** to update them
+
+### Fixed
+
+- After an API error, the bot went on working although the turn was over
+- A session waiting for a long subagent was given up after 15 minutes
+
 ## [0.2.0] - 2026-12-24
 
 The first version with an installer.
@@ -42,4 +64,5 @@ Not published as a release.
 - A local hook server that follows Claude Code, Codex, Grok Build and Antigravity, with one state per session
 - Generated sounds and beep voices
 
+[0.3.0]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.3.0
 [0.2.0]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.2.0

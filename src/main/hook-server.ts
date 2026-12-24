@@ -14,6 +14,9 @@ const MAX_EVENT_BYTES = 4096;
 /** Agents send whole tool results to their hooks, and those can be large files. */
 const MAX_HOOK_BYTES = 16 * 1024 * 1024;
 
+/** `hostApp` is what the hook says about the app its session runs in. */
+export type OnEvent = (event: OverlayEvent, hostApp?: string) => void;
+
 export interface HookServer {
   readonly url: string;
   close(): Promise<void>;
@@ -85,7 +88,7 @@ async function route(
   req: IncomingMessage,
   res: ServerResponse,
   hooks: AgentHooks,
-  onEvent: (event: OverlayEvent) => void,
+  onEvent: OnEvent,
 ): Promise<void> {
   // Browsers always send Origin on cross-site POSTs; curl and hooks never do.
   // Refusing it stops any web page you visit from driving the overlay.
@@ -105,7 +108,10 @@ async function route(
   if (agent !== undefined) {
     if (!AGENTS.includes(agent as Agent)) throw new HttpError(404, 'unknown tool');
     if (req.method !== 'POST') throw new HttpError(405, 'use POST');
-    hooks.read(agent as Agent, eventName, await readBody(req, MAX_HOOK_BYTES)).forEach(onEvent);
+    const { 'x-host-app': header } = req.headers;
+    const hostApp = typeof header === 'string' ? header : undefined;
+    const body = await readBody(req, MAX_HOOK_BYTES);
+    for (const event of hooks.read(agent as Agent, eventName, body)) onEvent(event, hostApp);
     return send(res, 200, {});
   }
   throw new HttpError(404, 'not found');
@@ -114,7 +120,7 @@ async function route(
 /** Listens on loopback only. Rejects if the port cannot be bound. */
 export function startHookServer(
   port: number,
-  onEvent: (event: OverlayEvent) => void,
+  onEvent: OnEvent,
 ): Promise<HookServer> {
   const hooks = new AgentHooks();
   const server = createServer((req, res) => {

@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl -s -m 1 --data-binary @- http://127.0.0.1:4789/hook/codex || echo {}",
+            "command": "curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/codex || echo {}",
             "async": true,
             "timeout": 5
           }
@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl -s -m 1 --data-binary @- http://127.0.0.1:4789/hook/codex || echo {}",
+            "command": "curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/codex || echo {}",
             "async": true,
             "timeout": 5
           }
@@ -29,7 +29,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl -s -m 1 --data-binary @- http://127.0.0.1:4789/hook/codex || echo {}",
+            "command": "curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/codex || echo {}",
             "async": true,
             "timeout": 5
           }
@@ -41,7 +41,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl -s -m 1 --data-binary @- http://127.0.0.1:4789/hook/codex || echo {}",
+            "command": "curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/codex || echo {}",
             "async": true,
             "timeout": 5
           }
@@ -53,7 +53,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl -s -m 1 --data-binary @- http://127.0.0.1:4789/hook/codex || echo {}",
+            "command": "curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/codex || echo {}",
             "timeout": 2
           }
         ]
@@ -64,7 +64,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl -s -m 1 --data-binary @- http://127.0.0.1:4789/hook/codex || echo {}",
+            "command": "curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/codex || echo {}",
             "timeout": 2
           }
         ]
@@ -75,7 +75,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl -s -m 1 --data-binary @- http://127.0.0.1:4789/hook/codex || echo {}",
+            "command": "curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/codex || echo {}",
             "timeout": 2
           }
         ]

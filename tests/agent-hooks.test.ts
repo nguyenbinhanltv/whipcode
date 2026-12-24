@@ -20,8 +20,8 @@ test('codex', () => {
   assert.equal(hook('PreToolUse', { tool_name: 'Bash' }), 'working:Running...');
   assert.equal(hook('PreToolUse', { tool_name: 'apply_patch' }), 'working:Editing...');
   assert.equal(hook('PreToolUse', { tool_name: 'mcp__docs__read' }), 'working:Thinking...');
-  assert.equal(hook('PreToolUse', { tool_name: 'request_user_input' }), 'idle:Need input!');
-  assert.equal(hook('PermissionRequest', { tool_name: 'Bash' }), 'idle:Need input!');
+  assert.equal(hook('PreToolUse', { tool_name: 'request_user_input' }), 'idle:Question for you');
+  assert.equal(hook('PermissionRequest', { tool_name: 'Bash' }), 'idle:Allow Bash?');
   assert.equal(hook('PostToolUse', { tool_response: 'output text' }), 'working:Thinking...');
   assert.equal(hook('PostToolUse', { tool_response: { isError: true } }), 'error');
   assert.equal(hook('Stop', { stop_hook_active: false }), 'done');
@@ -36,13 +36,13 @@ test('claude', () => {
   assert.equal(hook('PreToolUse', { tool_name: 'Edit' }), 'working:Editing...');
   assert.equal(hook('PreToolUse', { tool_name: 'Bash' }), 'working:Running...');
   assert.equal(hook('PreToolUse', { tool_name: 'BashOutput' }), 'working:Thinking...');
-  assert.equal(hook('PreToolUse', { tool_name: 'AskUserQuestion' }), 'idle:Need input!');
-  assert.equal(hook('PermissionRequest', { tool_name: 'Bash' }), 'idle:Need input!');
+  assert.equal(hook('PreToolUse', { tool_name: 'AskUserQuestion' }), 'idle:Question for you');
+  assert.equal(hook('PermissionRequest', { tool_name: 'Bash' }), 'idle:Allow Bash?');
   assert.equal(hook('PostToolUse', { tool_response: {} }), 'working:Thinking...');
   assert.equal(hook('PostToolUseFailure', { error: 'boom' }), 'error');
   const notify = (notification_type: string): string | null =>
     hook('Notification', { notification_type });
-  assert.equal(notify('elicitation_dialog'), 'idle:Need input!');
+  assert.equal(notify('elicitation_dialog'), 'idle:Question for you');
   assert.equal(notify('idle_prompt'), 'idle');
   assert.equal(notify('auth_success'), null);
   assert.equal(hook('Stop', { stop_hook_active: false }), 'done');
@@ -65,7 +65,7 @@ test('a question stays open while other tools of the turn finish', () => {
   const hooks = new AgentHooks();
   const send = (hook_event_name: string, tool_name: string, now: number): string | undefined =>
     hooks.read('claude', undefined, JSON.stringify({ hook_event_name, tool_name }), now)[0]?.label;
-  assert.equal(send('PermissionRequest', 'Bash', 1000), 'Need input!');
+  assert.equal(send('PermissionRequest', 'Bash', 1000), 'Allow Bash?');
   assert.equal(send('PostToolUse', 'Read', 5000), undefined);
   assert.equal(send('PostToolUse', 'Bash', 6000), 'Thinking...');
   // A question from an MCP server does not say which tool asked.
@@ -105,7 +105,7 @@ test('grok sends both spellings of the event name', () => {
   assert.equal(hook('notification', 'Notification', { notificationType: 'idle_prompt' }), null);
   assert.equal(hook('stop', 'Stop', { reason: 'end_turn' }), 'done');
   assert.equal(hook('stop', 'Stop', { reason: 'session_end' }), null);
-  assert.equal(hook('stop_failure', 'StopFailure', { error: 'rate_limit' }), 'error');
+  assert.equal(hook('stop_failure', 'StopFailure', { error: 'rate_limit' }), 'error:Limit reached');
   assert.equal(hook('stop_cancelled', 'StopCancelled', { reason: 'user_interrupt' }), 'idle');
 });
 
@@ -114,7 +114,7 @@ test('antigravity takes the event from the URL', () => {
   assert.equal(hook('PreInvocation', { invocationNum: 1 }), 'working:Thinking...');
   assert.equal(hook('PreToolUse', { toolCall: { name: 'run_command' } }), 'working:Running...');
   assert.equal(hook('PreToolUse', { toolCall: { name: 'write_file' } }), 'working:Editing...');
-  assert.equal(hook('PreToolUse', { toolCall: { name: 'ask_question' } }), 'idle:Need input!');
+  assert.equal(hook('PreToolUse', { toolCall: { name: 'ask_question' } }), 'idle:Question for you');
   assert.equal(hook('PostToolUse', { result: 'ok', error: '' }), 'working:Thinking...');
   assert.equal(hook('PostToolUse', { error: 'exit status 1' }), 'error');
   assert.equal(hook('Stop', { terminationReason: 'NO_TOOL_CALL', error: '' }), 'done');
@@ -127,7 +127,7 @@ test('an approval request is not hidden by a late tool start', () => {
   const send = (hook_event_name: string, now: number): string | undefined =>
     hooks.read('codex', undefined, JSON.stringify({ hook_event_name, tool_name: 'Bash' }), now)[0]
       ?.label;
-  assert.equal(send('PermissionRequest', 1000), 'Need input!');
+  assert.equal(send('PermissionRequest', 1000), 'Allow Bash?');
   assert.equal(send('PreToolUse', 1100), undefined);
   assert.equal(send('PostToolUse', 1200), 'Thinking...');
   assert.equal(send('PreToolUse', 2500), 'Running...');
@@ -178,7 +178,7 @@ test('reading and browsing are told apart from other work', () => {
 test('compacting by hand ends in a rest, an automatic one in more work', () => {
   assert.equal(show('claude', { hook_event_name: 'PostCompact', trigger: 'manual' }), 'idle');
   assert.equal(show('claude', { hook_event_name: 'PostCompact', trigger: 'auto' }), 'working:Thinking...');
-  assert.equal(show('claude', { hook_event_name: 'StopFailure', error: 'rate_limit' }), 'error');
+  assert.equal(show('claude', { hook_event_name: 'StopFailure', error: 'rate_limit' }), 'error:Limit reached');
 });
 
 test('a session is named after the first folder it was seen in', () => {
@@ -193,4 +193,52 @@ test('a session is named after the first folder it was seen in', () => {
   assert.equal(project({ session_id: 'd', cwd: homedir() }), '~');
   assert.equal(project({ session_id: 'e' }), undefined);
   assert.equal(project({ session_id: 'f', workspacePaths: ['/x/site'] }), 'site');
+});
+
+test('a question says what it is about', () => {
+  const ask = (tool_name?: string): string | null =>
+    show('claude', { hook_event_name: 'PermissionRequest', ...(tool_name ? { tool_name } : {}) });
+  assert.equal(ask('WebFetch'), 'idle:Allow WebFetch?');
+  assert.equal(ask('mcp__github__create_issue'), 'idle:Allow github?');
+  assert.equal(ask('ExitPlanMode'), 'idle:Approve the plan?');
+  assert.equal(ask('AskUserQuestion'), 'idle:Question for you');
+  assert.equal(ask('AVeryLongToolNameIndeed'), 'idle:Allow AVeryLongTool?');
+  assert.equal(ask(), 'idle:Need input!');
+});
+
+test('the notification after a permission request does not blur the question', () => {
+  const hooks = new AgentHooks();
+  const send = (hook_event_name: string, rest: object, at: number): (string | undefined)[] =>
+    hooks
+      .read('claude', undefined, JSON.stringify({ hook_event_name, session_id: 's', ...rest }), at)
+      .map((event) => event.label);
+  assert.deepEqual(send('PermissionRequest', { tool_name: 'Bash' }, 0), ['Allow Bash?']);
+  const generic = { notification_type: 'permission_prompt' };
+  assert.deepEqual(send('Notification', generic, 6000), []);
+  assert.deepEqual(send('PostToolUse', { tool_name: 'Bash' }, 9000), ['Thinking...']);
+  assert.deepEqual(send('Notification', generic, 12000), ['Need input!']);
+});
+
+test('an answered MCP question lets the work go on', () => {
+  const answered = { hook_event_name: 'Notification', notification_type: 'elicitation_response' };
+  assert.equal(show('claude', answered), 'working:Thinking...');
+});
+
+test('a failed turn says why, and is over', () => {
+  const fail = (error?: string) =>
+    new AgentHooks().read('claude', 'StopFailure', JSON.stringify({ session_id: 's', error }))[0];
+  assert.deepEqual(
+    ['rate_limit', 'authentication_failed', 'server_error', 'unknown', undefined].map((error) => {
+      const event = fail(error);
+      assert.equal(event?.turnOver, true);
+      return [event?.label, event?.problem];
+    }),
+    [
+      ['Limit reached', 'limit'],
+      ['Please sign in', 'account'],
+      ['Server error', 'server'],
+      ['Turn failed', undefined],
+      ['Turn failed', undefined],
+    ],
+  );
 });

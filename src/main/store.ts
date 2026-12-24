@@ -12,7 +12,13 @@ import { parseQuietHours, type QuietHours } from './quiet-hours';
 export const DEFAULT_PORT = 4789;
 export const DEFAULT_HOTKEY = 'CommandOrControl+Shift+W';
 export const OPACITIES = [100, 75, 50] as const;
+/** Minutes. */
+export const SILENCES = [0, 5, 10, 20] as const;
 export const SIZES = Object.keys(SCENE_SCALES) as Size[];
+
+type Flag = {
+  [K in keyof StoreData]: StoreData[K] extends boolean ? K : never;
+}[keyof StoreData];
 
 export interface StoreData extends Omit<OverlaySettings, 'quiet'> {
   port: number;
@@ -23,7 +29,11 @@ export interface StoreData extends Omit<OverlaySettings, 'quiet'> {
   /** Percent. */
   opacity: number;
   hideFromCapture: boolean;
+  /** Stay out of the way of full-screen apps. Only macOS can do this. */
+  hideOverFullScreen: boolean;
   alwaysOnTop: boolean;
+  /** Bring open questions up again after a while. */
+  remindQuestions: boolean;
   /** Top-left corner of the overlay, or null while it sits at the bottom of the main display. */
   position: { x: number; y: number } | null;
 }
@@ -40,7 +50,11 @@ const DEFAULTS: StoreData = {
   size: 'medium',
   opacity: 100,
   hideFromCapture: false,
+  hideOverFullScreen: false,
   alwaysOnTop: true,
+  reduceMotion: false,
+  remindQuestions: true,
+  silenceAfter: 5,
   position: null,
 };
 
@@ -51,14 +65,15 @@ export function isValidPort(value: unknown): value is number {
 const oneOf = <T>(options: readonly T[], value: unknown, fallback: T): T =>
   options.find((option) => option === value) ?? fallback;
 
+const within = (value: unknown, least: number, most: number, fallback: number): number =>
+  typeof value === 'number' && value >= least && value <= most ? Math.round(value) : fallback;
+
 /** Keeps every well-formed field and falls back to the default for the rest. */
 function parse(raw: unknown): StoreData {
   if (typeof raw !== 'object' || raw === null) return { ...DEFAULTS };
   const data = raw as Record<string, unknown>;
   const position = data['position'] as { x?: unknown; y?: unknown } | null | undefined;
-  const flag = (
-    key: 'muted' | 'voice' | 'typing' | 'alwaysOnTop' | 'hideFromCapture',
-  ): boolean => {
+  const flag = (key: Flag): boolean => {
     const value = data[key];
     return typeof value === 'boolean' ? value : DEFAULTS[key];
   };
@@ -72,12 +87,13 @@ function parse(raw: unknown): StoreData {
     hotkey: typeof data['hotkey'] === 'string' ? data['hotkey'].slice(0, 60) : DEFAULTS.hotkey,
     quietHours: parseQuietHours(data['quietHours']),
     size: oneOf(SIZES, data['size'], DEFAULTS.size),
-    opacity:
-      typeof data['opacity'] === 'number' && data['opacity'] >= 20 && data['opacity'] <= 100
-        ? Math.round(data['opacity'])
-        : DEFAULTS.opacity,
+    opacity: within(data['opacity'], 20, 100, DEFAULTS.opacity),
     hideFromCapture: flag('hideFromCapture'),
+    hideOverFullScreen: flag('hideOverFullScreen'),
     alwaysOnTop: flag('alwaysOnTop'),
+    reduceMotion: flag('reduceMotion'),
+    remindQuestions: flag('remindQuestions'),
+    silenceAfter: within(data['silenceAfter'], 0, 120, DEFAULTS.silenceAfter),
     position:
       position && Number.isFinite(position.x) && Number.isFinite(position.y)
         ? { x: Math.round(position.x as number), y: Math.round(position.y as number) }

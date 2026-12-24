@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { mock, test } from 'node:test';
 import { isSafeAccelerator } from '../src/main/accelerator';
 import { isQuiet, parseQuietHours } from '../src/main/quiet-hours';
+import { HostApps } from '../src/main/host-apps';
 import { Reminders } from '../src/main/reminders';
 import { Stats } from '../src/main/stats';
 import { isNewer } from '../src/main/version';
@@ -42,7 +43,10 @@ test('an open question comes up again after 1 and 5 minutes, until it is answere
   mock.timers.enable({ apis: ['setTimeout'] });
   try {
     const reminded: string[] = [];
-    const reminders = new Reminders((event) => reminded.push(event.session));
+    const reminders = new Reminders(
+      (event) => reminded.push(event.session),
+      () => ({ remindQuestions: true, silenceAfter: 0 }),
+    );
     const event = (session: string, state: OverlayEvent['state'], label?: string): OverlayEvent => ({
       agent: 'claude',
       session,
@@ -152,4 +156,44 @@ test('a shortcut never takes a key you type with', () => {
   for (const bad of ['Banana+Q', 'Q', 'Shift+Q', 'Comand+W', 'Ctrl+', 'Ctrl', 'Ctrl+QQ', 'Space', '']) {
     assert.ok(!isSafeAccelerator(bad), bad);
   }
+});
+
+test('a busy session that goes quiet is brought up once, unless a subagent is still at it', () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const reminded: string[] = [];
+    const reminders = new Reminders(
+      (event, kind) => reminded.push(`${kind} ${event.session}`),
+      () => ({ remindQuestions: false, silenceAfter: 5 }),
+    );
+    const working = (session: string): void =>
+      reminders.hear({ agent: 'claude', session, state: 'working' });
+    working('a');
+    working('b');
+    reminders.hear({ agent: 'claude', session: 'c', state: 'idle', label: 'Allow Bash?' });
+    mock.timers.tick(4 * 60_000);
+    working('b/helper');
+    mock.timers.tick(60_000);
+    assert.deepEqual(reminded, ['silence a']);
+    mock.timers.tick(4 * 60_000);
+    assert.deepEqual(reminded, ['silence a', 'silence b']);
+    mock.timers.tick(3_600_000);
+    assert.equal(reminded.length, 2);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test('only a real bundle id is remembered and opened', () => {
+  const opened: string[] = [];
+  const hosts = new HostApps((id) => opened.push(id));
+  const at = (session: string) => ({ agent: 'claude', session }) as const;
+  hosts.remember(at('a'), 'com.apple.Terminal');
+  for (const bad of ['', '-a Calculator', '$__CFBundleIdentifier', '../x', undefined, 7]) {
+    hosts.remember(at('b'), bad);
+  }
+  assert.equal(hosts.show(at('a')), true);
+  assert.equal(hosts.has(at('b')), false);
+  assert.equal(hosts.show(at('b')), false);
+  assert.deepEqual(opened, ['com.apple.Terminal']);
 });

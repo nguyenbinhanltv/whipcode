@@ -9,7 +9,7 @@ import {
 import { AGENTS, VOLUMES, WEAPONS, type Agent } from '../shared/types';
 import { TARGETS, type HookStatus } from './hook-installer';
 import type { QuietHours } from './quiet-hours';
-import { DEFAULT_HOTKEY, OPACITIES, SIZES, type StoreData } from './store';
+import { DEFAULT_HOTKEY, OPACITIES, SILENCES, SIZES, type StoreData } from './store';
 
 /** `#` body, `o` face, `.` empty. Drawn in code so the app ships without image files. */
 const ICON = [
@@ -212,10 +212,35 @@ export class AppTray {
             ),
             { type: 'separator' },
             toggle('Always on Top', settings.alwaysOnTop, { alwaysOnTop: !settings.alwaysOnTop }),
+            toggle('Reduce Flashes and Shaking', settings.reduceMotion, {
+              reduceMotion: !settings.reduceMotion,
+            }),
+            ...(process.platform === 'darwin'
+              ? [
+                  toggle('Hide over Full-Screen Apps', settings.hideOverFullScreen, {
+                    hideOverFullScreen: !settings.hideOverFullScreen,
+                  }),
+                ]
+              : []),
             toggle('Hide from Screen Recording', settings.hideFromCapture, {
               hideFromCapture: !settings.hideFromCapture,
             }),
             { label: 'Reset Position', click: () => actions.resetPosition() },
+          ],
+        },
+        {
+          label: 'Reminders',
+          submenu: [
+            toggle('Open Questions', settings.remindQuestions, {
+              remindQuestions: !settings.remindQuestions,
+            }),
+            { type: 'separator' },
+            ...choose(
+              withCurrent<number>(SILENCES, settings.silenceAfter),
+              settings.silenceAfter,
+              (minutes) => (minutes === 0 ? 'Ignore Long Silence' : `After ${minutes} Silent Minutes`),
+              (minutes) => ({ silenceAfter: minutes }),
+            ),
           ],
         },
         {

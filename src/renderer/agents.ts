@@ -1,36 +1,36 @@
-import type { Activity, Agent, OverlayEvent, WhipperState } from '../shared/types';
+import type { Activity, Agent, OverlayEvent, Problem, WhipperState } from '../shared/types';
 
 export type BaseState = Exclude<WhipperState, 'whip'>;
 
 export interface AgentStatus {
   readonly agent: Agent;
+  readonly session: string;
   readonly project: string | null;
+  readonly canOpen: boolean;
   readonly state: BaseState;
   readonly label: string | null;
   readonly activity: Activity | null;
+  readonly problem: Problem | null;
   /** When this state began or was last confirmed, on the board's clock. */
   readonly since: number;
+  /** When this session, or a subagent of it, last reported in. */
+  readonly heard: number;
   /** When the current turn began, or null between turns. */
   readonly turnSince: number | null;
   /** How many seconds the turn that just finished took. */
   readonly took: number | null;
 }
 
-interface Slot extends AgentStatus {
-  project: string | null;
-  state: BaseState;
-  label: string | null;
-  activity: Activity | null;
-  since: number;
-  turnSince: number | null;
-  took: number | null;
+type Writable<T> = { -readonly [K in keyof T]: T[K] };
+
+interface Slot extends Writable<AgentStatus> {
   /** What to go back to when an error clears. */
   afterError: BaseState;
   /** Position in the order of reports; higher is more recent. */
   seq: number;
 }
 
-type Report = Pick<OverlayEvent, 'agent' | 'session' | 'project' | 'activity' | 'newTurn'>;
+type Report = Omit<OverlayEvent, 'state' | 'label'>;
 
 const DONE_FOR = 5;
 const ERROR_FOR = 4;
@@ -43,13 +43,17 @@ const WAITING_STALE_AFTER = 60 * 60;
 /** Two busy sessions take turns no faster than this, so the bot does not flicker. */
 const HOLD = 4;
 
-const blank = (agent: Agent, now: number): Slot => ({
+const blank = (agent: Agent, session: string, now: number): Slot => ({
   agent,
+  session,
   project: null,
+  canOpen: false,
   state: 'idle',
   label: null,
   activity: null,
+  problem: null,
   since: now,
+  heard: now,
   turnSince: null,
   took: null,
   afterError: 'idle',
@@ -68,7 +72,7 @@ export class AgentBoard {
   private seq = 0;
 
   constructor(private readonly now = (): number => Date.now() / 1000) {
-    this.shown = blank('claude', this.now());
+    this.shown = blank('claude', '', this.now());
     this.shownSince = this.now();
   }
 
@@ -88,17 +92,23 @@ export class AgentBoard {
 
   /** Records a session's new state and returns whether that session is on screen. */
   report(event: Report, state: BaseState, label: string | null): boolean {
-    const { agent, session, project, activity, newTurn } = event;
+    const { agent, session, project, activity, newTurn, turnOver, problem, canOpen } = event;
     const key = `${agent}/${session}`;
-    const slot = this.slots.get(key) ?? blank(agent, this.now());
+    const slot = this.slots.get(key) ?? blank(agent, session, this.now());
     this.slots.set(key, slot);
-    if (state === 'error' && slot.state !== 'error') {
+    if (turnOver) slot.afterError = 'idle';
+    else if (state === 'error' && slot.state !== 'error') {
       slot.afterError = slot.state === 'working' ? 'working' : 'idle';
     }
     if (newTurn) slot.turnSince = null;
     this.set(slot, state, label);
     slot.activity = activity ?? null;
+    slot.problem = problem ?? null;
     slot.project = project ?? slot.project;
+    slot.canOpen = canOpen ?? slot.canOpen;
+    slot.heard = slot.since;
+    const parent = this.slots.get(`${agent}/${session.split('/')[0]}`);
+    if (parent) parent.heard = slot.since;
     this.seq += 1;
     slot.seq = this.seq;
     this.choose();
@@ -109,13 +119,25 @@ export class AgentBoard {
     for (const slot of this.slots.values()) {
       const age = this.since(slot.since);
       if (slot.state === 'done' && age > DONE_FOR) this.set(slot, 'idle', null);
-      else if (slot.state === 'error' && age > ERROR_FOR) this.set(slot, slot.afterError, null);
-      else if (slot.state === 'working' && age > WORKING_STALE_AFTER) this.set(slot, 'idle', null);
-      else if (slot.label !== null && slot.state === 'idle' && age > WAITING_STALE_AFTER) {
+      else if (slot.state === 'error' && age > ERROR_FOR) this.settle(slot);
+      else if (slot.state === 'working' && this.since(slot.heard) > WORKING_STALE_AFTER) {
+        this.set(slot, 'idle', null);
+      } else if (slot.label !== null && slot.state === 'idle' && age > WAITING_STALE_AFTER) {
         this.set(slot, 'idle', null);
       }
     }
     this.choose();
+  }
+
+  /** Back to work after an error, or a note on the screen when only you can fix it. */
+  private settle(slot: Slot): void {
+    const { label, problem, afterError } = slot;
+    if (problem === 'limit' || problem === 'account') {
+      this.set(slot, 'idle', label);
+      slot.problem = problem;
+    } else {
+      this.set(slot, afterError, null);
+    }
   }
 
   private set(slot: Slot, state: BaseState, label: string | null): void {
@@ -124,6 +146,7 @@ export class AgentBoard {
     slot.label = label;
     slot.since = now;
     slot.activity = null;
+    slot.problem = null;
     slot.took = null;
     if (state === 'working') {
       slot.turnSince ??= now;

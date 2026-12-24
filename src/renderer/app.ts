@@ -9,7 +9,7 @@ import {
   type WhipperApi,
 } from '../shared/types';
 import { Sfx } from './audio';
-import { Scene, type Sheets } from './scene';
+import { Scene, type SessionRow, type Sheets } from './scene';
 import { isDark, outfitFor, type Outfit } from './seasons';
 import {
   BOT_COLORS,
@@ -110,10 +110,17 @@ function runLoop(scene: Scene, ctx: CanvasRenderingContext2D): () => void {
   };
 }
 
-function overScene(ctx: CanvasRenderingContext2D, clientX: number, clientY: number): boolean {
+/** From the page to art pixels. */
+function toScene(clientX: number, clientY: number): { x: number; y: number } {
   const box = canvas.getBoundingClientRect();
-  const x = Math.floor(((clientX - box.left) / box.width) * canvas.width);
-  const y = Math.floor(((clientY - box.top) / box.height) * SCENE_HEIGHT);
+  return {
+    x: Math.floor(((clientX - box.left) / box.width) * canvas.width),
+    y: Math.floor(((clientY - box.top) / box.height) * SCENE_HEIGHT),
+  };
+}
+
+function overScene(ctx: CanvasRenderingContext2D, clientX: number, clientY: number): boolean {
+  const { x, y } = toScene(clientX, clientY);
   if (x < 0 || y < 0 || x >= canvas.width || y >= SCENE_HEIGHT) return false;
   // The lash flying past the middle of the screen must not catch clicks.
   if (x > DEV_REACH && x < canvas.width - BOT_REACH) return false;
@@ -143,13 +150,17 @@ function wireMouse(
     api.setInteractive(next);
     document.body.classList.toggle('hot', next);
   };
+  let listed: SessionRow[] = [];
   const listSessions = (): void => {
     const show = toolbar.classList.contains('visible') && !toolbar.classList.contains('at-dev');
     const { sessions } = scene;
     sessionList.classList.toggle('visible', show && sessions.length > 0);
     if (!show) return;
-    const items = sessions.slice(0, MAX_SESSIONS_LISTED).map(({ agent, name, text }) => {
+    listed = sessions.slice(0, MAX_SESSIONS_LISTED);
+    const items = listed.map(({ agent, name, text, canOpen }) => {
       const item = document.createElement('li');
+      item.classList.toggle('open', canOpen);
+      if (canOpen) item.title = 'Click to open its app';
       const dot = document.createElement('i');
       dot.style.background = BOT_COLORS[agent].light;
       item.append(dot, `${name}: ${text}`);
@@ -163,6 +174,16 @@ function wireMouse(
     }
     sessionList.replaceChildren(...items);
   };
+  const open = (row: SessionRow | null | undefined): boolean => {
+    if (!row?.canOpen) return false;
+    api.openSession(row.agent, row.session);
+    return true;
+  };
+  // The list is rebuilt all the time, so a click that waits for the button to come up gets lost.
+  sessionList.addEventListener('pointerdown', (event) => {
+    const item = event.target instanceof Element ? event.target.closest('li') : null;
+    if (event.button === 0 && item) open(listed[[...sessionList.children].indexOf(item)]);
+  });
   window.setInterval(listSessions, SESSIONS_REFRESH_MS);
   const showToolbar = (): void => {
     window.clearTimeout(hideTimer);
@@ -176,10 +197,9 @@ function wireMouse(
       listSessions();
     }, TOOLBAR_LINGER_MS);
   };
-  const overToolbar = (event: MouseEvent): boolean =>
-    toolbar.classList.contains('visible') &&
-    event.target instanceof Node &&
-    toolbar.contains(event.target);
+  const overToolbar = ({ target }: MouseEvent): boolean =>
+    target instanceof Node &&
+    [toolbar, sessionList].some((el) => el.classList.contains('visible') && el.contains(target));
 
   // The main process forwards mouse moves even while clicks fall through to what is below.
   document.addEventListener('mousemove', (event) => {
@@ -201,7 +221,9 @@ function wireMouse(
   });
 
   canvas.addEventListener('pointerdown', (event) => {
-    if (event.button === 0 && overScene(ctx, event.clientX, event.clientY)) onWhip();
+    if (event.button !== 0 || !overScene(ctx, event.clientX, event.clientY)) return;
+    const { x, y } = toScene(event.clientX, event.clientY);
+    if (!open(scene.openableAt(x, y))) onWhip();
   });
 
   handle.addEventListener('pointerdown', (event) => {
@@ -286,10 +308,18 @@ async function start(): Promise<void> {
     scene.dress(await loadSheets(sprites, look()));
   };
   await dress();
+  const stillness = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const showLess = (): void => {
+    scene.calm = current.reduceMotion || stillness.matches;
+    scene.silenceAfter = current.silenceAfter;
+  };
+  showLess();
+  stillness.addEventListener('change', showLess);
   applySettings = (next) => {
     const rearmed = next.weapon !== current.weapon;
     current = next;
     showSound(next);
+    showLess();
     if (rearmed) void dress();
   };
   window.setInterval(() => {

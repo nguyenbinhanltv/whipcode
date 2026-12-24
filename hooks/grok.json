@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl -s -m 1 --data-binary @- http://127.0.0.1:4789/hook/grok || echo {}",
+            "command": "curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/grok || echo {}",
             "timeout": 2
           }
         ]
@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl -s -m 1 --data-binary @- http://127.0.0.1:4789/hook/grok || echo {}",
+            "command": "curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/grok || echo {}",
             "timeout": 2
           }
         ]
@@ -27,7 +27,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl -s -m 1 --data-binary @- http://127.0.0.1:4789/hook/grok || echo {}",
+            "command": "curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/grok || echo {}",
             "timeout": 2
           }
         ]
@@ -38,7 +38,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl -s -m 1 --data-binary @- http://127.0.0.1:4789/hook/grok || echo {}",
+            "command": "curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/grok || echo {}",
             "timeout": 2
           }
         ]
@@ -50,7 +50,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl -s -m 1 --data-binary @- http://127.0.0.1:4789/hook/grok || echo {}",
+            "command": "curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/grok || echo {}",
             "timeout": 2
           }
         ]
@@ -61,7 +61,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl -s -m 1 --data-binary @- http://127.0.0.1:4789/hook/grok || echo {}",
+            "command": "curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/grok || echo {}",
             "timeout": 2
           }
         ]
@@ -72,7 +72,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl -s -m 1 --data-binary @- http://127.0.0.1:4789/hook/grok || echo {}",
+            "command": "curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/grok || echo {}",
             "timeout": 2
           }
         ]
@@ -83,7 +83,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl -s -m 1 --data-binary @- http://127.0.0.1:4789/hook/grok || echo {}",
+            "command": "curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/grok || echo {}",
             "timeout": 2
           }
         ]
@@ -94,7 +94,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl -s -m 1 --data-binary @- http://127.0.0.1:4789/hook/grok || echo {}",
+            "command": "curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/grok || echo {}",
             "timeout": 2
           }
         ]

@@ -3,7 +3,7 @@
     "PreInvocation": [
       {
         "type": "command",
-        "command": "curl -s -m 1 --data-binary @- http://127.0.0.1:4789/hook/antigravity/PreInvocation || echo {}",
+        "command": "curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/antigravity/PreInvocation || echo {}",
         "timeout": 2
       }
     ],
@@ -13,7 +13,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl -s -m 1 --data-binary @- http://127.0.0.1:4789/hook/antigravity/PreToolUse || echo {}",
+            "command": "curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/antigravity/PreToolUse || echo {}",
             "timeout": 2
           }
         ]
@@ -25,7 +25,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl -s -m 1 --data-binary @- http://127.0.0.1:4789/hook/antigravity/PostToolUse || echo {}",
+            "command": "curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/antigravity/PostToolUse || echo {}",
             "timeout": 2
           }
         ]
@@ -34,7 +34,7 @@
     "Stop": [
       {
         "type": "command",
-        "command": "curl -s -m 1 --data-binary @- http://127.0.0.1:4789/hook/antigravity/Stop || echo {}",
+        "command": "curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/antigravity/Stop || echo {}",
         "timeout": 2
       }
     ]

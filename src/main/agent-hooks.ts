@@ -1,5 +1,5 @@
 import { homedir } from 'node:os';
-import type { Agent, OverlayEvent } from '../shared/types';
+import { MAX_LABEL_LENGTH, type Agent, type OverlayEvent, type Problem } from '../shared/types';
 import { RecentMap } from './recent';
 
 /**
@@ -22,10 +22,35 @@ const READING: State = { state: 'working', label: 'Reading...', activity: 'read'
 const BROWSING: State = { state: 'working', label: 'Browsing...', activity: 'web' };
 const EDITING: State = { state: 'working', label: 'Editing...' };
 const RUNNING: State = { state: 'working', label: 'Running...' };
-const NEEDS_INPUT: State = { state: 'idle', label: 'Need input!' };
+const question = (label: string): State => ({ state: 'idle', label });
+const NEEDS_INPUT = question('Need input!');
+const HAS_QUESTION = question('Question for you');
 const IDLE: State = { state: 'idle' };
 const DONE: State = { state: 'done' };
 const ERROR: State = { state: 'error' };
+
+/** Why a turn ended early, by the `error` of Claude Code's `StopFailure`. */
+const failure = (label: string, problem?: Problem): State => ({
+  ...ERROR,
+  label,
+  turnOver: true,
+  ...(problem ? { problem } : {}),
+});
+const FAILURES: Record<string, State> = {
+  ratelimit: failure('Limit reached', 'limit'),
+  billingerror: failure('Check billing', 'account'),
+  accountonhold: failure('Account on hold', 'account'),
+  authenticationfailed: failure('Please sign in', 'account'),
+  oauthorgnotallowed: failure('Please sign in', 'account'),
+  cloudcredentialerror: failure('Please sign in', 'account'),
+  servererror: failure('Server error', 'server'),
+  modelnotfound: failure('Unknown model'),
+  maxoutputtokens: failure('Answer too long'),
+  invalidrequest: failure('Request refused'),
+};
+const TURN_FAILED = failure('Turn failed');
+
+const asks = ({ state, label }: State): boolean => state === 'idle' && label !== undefined;
 
 // Tool names with case and punctuation removed, across all agents.
 const EDIT_TOOLS = new Set([
@@ -73,7 +98,6 @@ const ASK_TOOLS = new Set([
   'askquestion',
   'requestuserinput',
 ]);
-const ASK_NOTIFICATIONS = new Set(['permissionprompt', 'elicitationdialog']);
 
 /** Long enough for any real id, short enough to be a key. */
 const MAX_ID = 100;
@@ -101,11 +125,23 @@ function toolName(payload: Json): string {
 }
 
 function beforeTool(tool: string): State {
-  if (ASK_TOOLS.has(tool)) return NEEDS_INPUT;
+  if (ASK_TOOLS.has(tool)) return HAS_QUESTION;
   if (EDIT_TOOLS.has(tool)) return EDITING;
   if (READ_TOOLS.has(tool)) return READING;
   if (WEB_TOOLS.has(tool)) return BROWSING;
   return RUN_TOOLS.has(tool) ? RUNNING : THINKING;
+}
+
+/** Says what you are asked to allow: `Allow Bash?`, or the server's name for an MCP tool. */
+function permission(payload: Json): State {
+  const name =
+    text(payload, 'tool_name', 'toolName') || text(asObject(payload['toolCall']), 'name');
+  const tool = squash(name);
+  if (ASK_TOOLS.has(tool)) return HAS_QUESTION;
+  if (tool === 'exitplanmode') return question('Approve the plan?');
+  const short = (/^mcp__(.+?)__/.exec(name)?.[1] ?? name).replace(/[^!-~]/g, '');
+  if (short === '') return NEEDS_INPUT;
+  return question(`Allow ${short.slice(0, MAX_LABEL_LENGTH - 'Allow ?'.length)}?`);
 }
 
 function toState(agent: Agent, event: string, payload: Json): State | null {
@@ -128,13 +164,16 @@ function toState(agent: Agent, event: string, payload: Json): State | null {
       return failed ? ERROR : THINKING;
     }
     case 'posttoolusefailure':
-    case 'stopfailure':
       return ERROR;
+    case 'stopfailure':
+      return FAILURES[squash(text(payload, 'error'))] ?? TURN_FAILED;
     case 'permissionrequest':
-      return NEEDS_INPUT;
+      return permission(payload);
     case 'notification': {
       const type = squash(text(payload, 'notification_type', 'notificationType'));
-      if (ASK_NOTIFICATIONS.has(type)) return NEEDS_INPUT;
+      if (type === 'permissionprompt') return NEEDS_INPUT;
+      if (type === 'elicitationdialog' || type === 'elicitationurldialog') return HAS_QUESTION;
+      if (type === 'elicitationcomplete' || type === 'elicitationresponse') return THINKING;
       // Claude sends this a minute after it stops, also when you pressed Esc and no Stop came.
       // Grok sends it right after every turn, where it would cut the celebration short.
       return type === 'idleprompt' && agent === 'claude' ? IDLE : null;
@@ -238,13 +277,15 @@ export class AgentHooks {
 
 /** Whether `next` says less about the session than what is already known. */
 function isOutdated(event: string, next: Last, last: Last): boolean {
-  if (next.state === NEEDS_INPUT) return false;
+  // `Allow Bash?` says more than the notification that follows it.
+  if (next.state === NEEDS_INPUT) return event === 'notification' && asks(last.state);
+  if (asks(next.state)) return false;
   // One-shot runs close right after finishing. Done clears itself, so let it play out.
   if (event === 'sessionend') return last.state === DONE;
   const late = next.at - last.at < LATE_MS;
-  if (event === 'pretooluse') return late && (last.state === NEEDS_INPUT || last.state === DONE);
+  if (event === 'pretooluse') return late && (asks(last.state) || last.state === DONE);
   if (event !== 'posttooluse' && event !== 'posttoolusefailure') return false;
   if (last.state === DONE) return late;
   // Another tool of the same turn finished; the question is still open.
-  return last.state === NEEDS_INPUT && last.tool !== '' && last.tool !== next.tool;
+  return asks(last.state) && last.tool !== '' && last.tool !== next.tool;
 }

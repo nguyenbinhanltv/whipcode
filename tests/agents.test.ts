@@ -140,3 +140,27 @@ test('the list of sessions leaves out the ones at rest', () => {
   wait(6);
   assert.deepEqual(board.active.map((s) => s.state), ['working', 'idle']);
 });
+
+test('a problem only you can fix stays on screen, others pass', () => {
+  const { board, wait } = setup();
+  board.report(claude('a'), 'working', null);
+  board.report({ ...claude('a'), turnOver: true, problem: 'limit' }, 'error', 'Limit reached');
+  wait(5);
+  assert.deepEqual([board.current.state, board.current.label], ['idle', 'Limit reached']);
+  assert.equal(board.current.problem, 'limit');
+  board.report({ ...claude('a'), turnOver: true, problem: 'server' }, 'error', 'Server error');
+  wait(5);
+  // The turn is over, so it does not go back to work.
+  assert.deepEqual([board.current.state, board.current.label], ['idle', null]);
+});
+
+test('news from a subagent counts for the session that waits for it', () => {
+  const { board, wait } = setup();
+  board.report(claude('a'), 'working', null);
+  wait(100);
+  board.report(claude('a/helper'), 'working', null);
+  wait(1);
+  const parent = board.active.find((status) => status.session === 'a');
+  assert.equal(board.since(parent?.heard ?? 0), 1);
+  assert.equal(board.since(parent?.since ?? 0), 101);
+});

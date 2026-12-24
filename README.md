@@ -66,6 +66,10 @@ Run `pnpm dist` on the system you are building for.
   colour. A light blinks when that session needs you. Hover the bot to see them all by name.
 - **Questions you missed:** you hear a chime again after 1 and 5 minutes. While the overlay is hidden, you
   get a system notification instead.
+- **Go to the session (macOS):** click the speech bubble or a line in the list of sessions, and the app the
+  session runs in comes to the front. It opens the app, not the exact window or tab.
+- **Something stuck:** when a busy session has not reported in for 5 minutes, the bot takes out a stopwatch
+  and tells you. Long commands can be fine, so it only tells you once.
 - **The calendar:** a desk lamp at night, hats around Christmas, and áo dài for Tết.
 
 The menu bar (macOS) or system tray (Windows) has the rest:
@@ -74,11 +78,15 @@ The menu bar (macOS) or system tray (Windows) has the rest:
 | --------------- | ---------------------------------------------------------------------------------- |
 | Weapon          | Whip, feather, keyboard or fish                                                    |
 | Sound           | Volume, beep voices, typing sound (off by default) and quiet hours                 |
-| Look            | Size, opacity, always on top, hide from screen recording, reset position           |
+| Look            | Size, opacity, always on top, fewer flashes, full-screen apps, screen recording, position |
+| Reminders       | Open questions, and how long a silence may last                                    |
 | Shortcut        | Another key combination, or none                                                   |
 | Connect Agents  | Adds or removes the hooks, see below                                               |
 | Stats           | Whips, coffees and achievements, kept on this computer only                        |
 | Open at Login   | Only in the installed app                                                          |
+
+If your system is set to reduce motion, the overlay does not flash or shake. **Look > Reduce Flashes and
+Shaking** does the same without that setting. **Hide over Full-Screen Apps** exists on macOS only.
 
 `Hide from Screen Recording` asks the system to leave the overlay out of screen sharing. Recent macOS
 versions may ignore that, so check it before you count on it.
@@ -105,12 +113,13 @@ entries to the existing lists instead of replacing them. On Windows, `~` is `%US
 
 Every session is followed separately, and so are Claude Code's subagents. The bot shows whichever needs
 you first, then whichever is working; two busy sessions take turns. One that finishes meanwhile gets
-confetti in its agent's colour. `Need input!` stays until the tool you approved has finished, because
+confetti in its agent's colour. A question such as `Allow Bash?` stays until the tool you approved has finished, because
 agents do not report the approval itself.
 
 The hooks pass their hook data, which includes commands and file contents, to the overlay on your
 machine. It reads only the names of the event, the tool and the working folder, the session id and
-status flags, and does not store or log the rest. If the overlay is closed, the hooks do nothing.
+status flags, and does not store or log the rest. On macOS the hooks also say which app the session runs
+in, so that a click can bring it to the front. If the overlay is closed, the hooks do nothing.
 
 The Claude Code and Codex files have been run with Claude Code 2.1.355 and Codex CLI 0.180 on macOS. The
 Grok and Antigravity files follow their published hook formats but have not been tried in those apps yet.
@@ -126,9 +135,9 @@ If the menu says `update...`, the hooks are from an earlier version or another p
 | `PostToolUse`                | Types: `Thinking...`                                        |
 | `PreCompact`, `PostCompact`  | `Compacting...`, then carries on                            |
 | `PostToolUseFailure`         | Smokes for a few seconds, then carries on                   |
-| `StopFailure`                | Smokes: the turn ended with an API error                    |
-| `PermissionRequest`          | Waits with `Need input!`                                    |
-| `Notification`               | Waits with `Need input!` for an MCP question, else rests    |
+| `StopFailure`                | Smokes and says why: `Limit reached`, `Please sign in`, `Server error`... |
+| `PermissionRequest`          | Waits with `Allow Bash?`, `Approve the plan?` or `Question for you` |
+| `Notification`               | Waits with `Question for you` for an MCP question, else rests |
 | `Stop`                       | Celebrates, with the time it took                           |
 | `SubagentStop`, `SessionEnd` | Stops following that subagent or session                    |
 
@@ -157,7 +166,7 @@ Nothing to approve for hooks in `~/.grok/hooks`. On Windows the commands need Gi
 ### Antigravity
 
 The same file covers the desktop app, the IDE and the CLI. Antigravity has no hook for approval prompts,
-so `Need input!` only appears when the agent asks you a question.
+so the bot only waits for you when the agent asks you a question.
 
 ### HTTP API
 
@@ -197,7 +206,8 @@ writes the file too, then start it again. A value it does not understand counts 
 | `size`            | `small`, `medium` or `large`                                                          |
 | `weapon`          | `whip`, `feather`, `keyboard` or `fish`                                               |
 | `volume`          | `low`, `medium` or `high`                                                             |
-| `muted`, `voice`, `typing`, `alwaysOnTop`, `hideFromCapture` | `true` or `false`                          |
+| `silenceAfter`    | Minutes without news before the bot takes out its stopwatch, up to 120, or 0 for never |
+| `muted`, `voice`, `typing`, `alwaysOnTop`, `hideFromCapture`, `hideOverFullScreen`, `reduceMotion`, `remindQuestions` | `true` or `false` |
 
 After changing the port, pick **Connect Agents** again so that your hooks use the new one. If the port is
 taken, the overlay still runs and the menu says that hooks are off.

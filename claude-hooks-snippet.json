@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 --data-binary @- http://127.0.0.1:4789/hook/claude >/dev/null 2>&1 || true",
+            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/claude >/dev/null 2>&1 || true",
             "async": true,
             "timeout": 5
           }
@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 --data-binary @- http://127.0.0.1:4789/hook/claude >/dev/null 2>&1 || true",
+            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/claude >/dev/null 2>&1 || true",
             "async": true,
             "timeout": 5
           }
@@ -29,7 +29,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 --data-binary @- http://127.0.0.1:4789/hook/claude >/dev/null 2>&1 || true",
+            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/claude >/dev/null 2>&1 || true",
             "async": true,
             "timeout": 5
           }
@@ -41,7 +41,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 --data-binary @- http://127.0.0.1:4789/hook/claude >/dev/null 2>&1 || true",
+            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/claude >/dev/null 2>&1 || true",
             "async": true,
             "timeout": 5
           }
@@ -53,7 +53,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 --data-binary @- http://127.0.0.1:4789/hook/claude >/dev/null 2>&1 || true",
+            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/claude >/dev/null 2>&1 || true",
             "async": true,
             "timeout": 5
           }
@@ -65,7 +65,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 --data-binary @- http://127.0.0.1:4789/hook/claude >/dev/null 2>&1 || true",
+            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/claude >/dev/null 2>&1 || true",
             "async": true,
             "timeout": 5
           }
@@ -77,7 +77,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 --data-binary @- http://127.0.0.1:4789/hook/claude >/dev/null 2>&1 || true",
+            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/claude >/dev/null 2>&1 || true",
             "async": true,
             "timeout": 5
           }
@@ -89,7 +89,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 --data-binary @- http://127.0.0.1:4789/hook/claude >/dev/null 2>&1 || true",
+            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/claude >/dev/null 2>&1 || true",
             "async": true,
             "timeout": 5
           }
@@ -101,7 +101,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 --data-binary @- http://127.0.0.1:4789/hook/claude >/dev/null 2>&1 || true",
+            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/claude >/dev/null 2>&1 || true",
             "async": true,
             "timeout": 5
           }
@@ -113,7 +113,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 --data-binary @- http://127.0.0.1:4789/hook/claude >/dev/null 2>&1 || true",
+            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/claude >/dev/null 2>&1 || true",
             "async": true,
             "timeout": 5
           }
@@ -126,7 +126,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 --data-binary @- http://127.0.0.1:4789/hook/claude >/dev/null 2>&1 || true",
+            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/claude >/dev/null 2>&1 || true",
             "async": true,
             "timeout": 5
           }
@@ -138,7 +138,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 --data-binary @- http://127.0.0.1:4789/hook/claude >/dev/null 2>&1 || true",
+            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/claude >/dev/null 2>&1 || true",
             "timeout": 2
           }
         ]

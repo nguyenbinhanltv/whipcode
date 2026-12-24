@@ -17,7 +17,9 @@ import {
   drawBlossom,
   drawLamp,
   drawMug,
+  drawProblem,
   drawRack,
+  drawStopwatch,
   drawStrikeSign,
   drawWeapon,
 } from './props';
@@ -84,6 +86,15 @@ const BANNER_FOR = 5;
 
 const KEYS = { x: 108, y: 82, columns: 11, rows: 2 };
 
+/** One line in the list of sessions. */
+export interface SessionRow {
+  agent: Agent;
+  session: string;
+  name: string;
+  text: string;
+  canOpen: boolean;
+}
+
 export interface Sheets {
   dev: SpriteSheet<DevAnimation>;
   bots: Record<Agent, SpriteSheet<BotAnimation>>;
@@ -138,6 +149,12 @@ export class Scene {
   weapon: Weapon = 'whip';
   outfit: Outfit = 'plain';
   dark = false;
+  /** No flashes, no shaking and less confetti. */
+  calm = false;
+  /** Minutes without news before a busy session counts as silent, or 0 for never. */
+  silenceAfter = 5;
+  /** Where the bubble was last drawn, in art pixels from the left edge of the screen. */
+  private bubble: { x: number; y: number; width: number; height: number } | null = null;
 
   constructor(
     private sheets: Sheets,
@@ -158,12 +175,24 @@ export class Scene {
   }
 
   /** What every busy or waiting session is up to, for the list. */
-  get sessions(): { agent: Agent; name: string; text: string }[] {
+  get sessions(): SessionRow[] {
     return this.board.active.map((status) => ({
       agent: status.agent,
+      session: status.session,
+      canOpen: status.canOpen,
       name: status.project ?? status.agent,
       text: this.describe(status) ?? status.state,
     }));
+  }
+
+  /** The session whose bubble covers this point, if its app can be opened. */
+  openableAt(x: number, y: number): SessionRow | null {
+    const { bubble } = this;
+    if (!bubble || x < bubble.x || x >= bubble.x + bubble.width) return null;
+    if (y < bubble.y || y >= bubble.y + bubble.height) return null;
+    const { agent, session } = this.board.current;
+    const row = this.sessions.find((one) => one.agent === agent && one.session === session);
+    return row?.canOpen ? row : null;
   }
 
   /** 0 when the characters are side by side, 1 when they are a screen apart. */
@@ -314,8 +343,8 @@ export class Scene {
     // A feather only tickles.
     const gentle = this.weapon === 'feather';
     this.hitstop = gentle ? 0 : HITSTOP;
-    this.shake = gentle ? 0 : SHAKE;
-    this.arc = this.weapon === 'whip' ? FLASH_ARC : 0;
+    this.shake = gentle || this.calm ? 0 : SHAKE;
+    this.arc = this.weapon === 'whip' && !this.calm ? FLASH_ARC : 0;
     this.panic = PANIC;
     const wasOnStrike = this.temper.onStrike;
     if (this.temper.whipped() || wasOnStrike) this.say('No coffee, no code!');
@@ -423,6 +452,11 @@ export class Scene {
     return calm && this.board.current.state === 'working';
   }
 
+  private isSilent({ state, heard }: AgentStatus): boolean {
+    const { silenceAfter } = this;
+    return state === 'working' && silenceAfter > 0 && this.board.since(heard) >= silenceAfter * 60;
+  }
+
   private get bubbleText(): string | null {
     if (this.panic > 0) return null;
     const { state, label } = this.board.current;
@@ -431,12 +465,14 @@ export class Scene {
     return this.describe(this.board.current) ?? (this.overdrive > 0 ? 'On it!!' : null);
   }
 
-  /** `Running... 2:14`, `Need input!`, `Done in 4m!`, or null when there is nothing to say. */
-  private describe({ state, label, turnSince, took }: AgentStatus): string | null {
+  /** `Running... 2:14`, `Allow Bash?`, `Done in 4m!`, or null when there is nothing to say. */
+  private describe(status: AgentStatus): string | null {
+    const { state, label, turnSince, took } = status;
     if (state === 'done') {
       return label ?? (took !== null && took >= TIMED_FROM ? `Done in ${roughTime(took)}!` : null);
     }
     if (state !== 'working') return label;
+    if (this.isSilent(status)) return `No news for ${roughTime(this.board.since(status.heard))}`;
     const work =
       label ?? WORK_LABELS[Math.floor(this.time / WORK_LABEL_FOR) % WORK_LABELS.length] ?? '';
     const seconds = turnSince === null ? 0 : this.board.since(turnSince);
@@ -466,14 +502,13 @@ export class Scene {
     const { active } = this.board;
     if (active.length > 1) {
       drawShadow(ctx, RACK.x - 1, RACK.width + 2);
-      drawRack(ctx, active, this.time);
+      drawRack(ctx, active, this.time, this.calm);
     }
     if (this.dark) drawLamp(ctx);
     else if (this.outfit === 'tet') drawBlossom(ctx);
     this.drawDesk(ctx);
     this.drawBot(ctx);
-    const { activity } = this.board.current;
-    if (activity && this.showsActivity) drawActivity(ctx, activity, this.time);
+    this.drawSituation(ctx);
     if (this.temper.onStrike) drawStrikeSign(ctx, this.time);
     ctx.translate(-this.gap, 0);
     if (!lashBehind) this.drawArms(ctx, lash);
@@ -486,6 +521,16 @@ export class Scene {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     this.drawCombo(ctx);
     this.drawBanner(ctx);
+  }
+
+  /** What the bot is busy with, or what is wrong, next to its head. */
+  private drawSituation(ctx: CanvasRenderingContext2D): void {
+    const { current } = this.board;
+    if (this.temper.onStrike) return;
+    if (current.problem) drawProblem(ctx, current.problem, this.time);
+    else if (!this.showsActivity) return;
+    else if (this.isSilent(current)) drawStopwatch(ctx, this.time);
+    else if (current.activity) drawActivity(ctx, current.activity, this.time);
   }
 
   private get devAnimation(): DevAnimation {
@@ -669,16 +714,18 @@ export class Scene {
     } else if (animation === 'cheer') {
       y -= Math.round(Math.abs(Math.sin(this.board.since(this.board.current.since) * 6)) * 5);
     }
-    const flash = this.hitstop > 0 ? '#ffffff' : undefined;
+    const flash = this.hitstop > 0 && !this.calm ? '#ffffff' : undefined;
     this.sheets.bots[this.agent].draw(ctx, animation, this.botTime, BOT_POS.x, y, flash);
   }
 
   private drawBubble(ctx: CanvasRenderingContext2D): void {
     const text = this.bubbleText;
+    this.bubble = null;
     if (!text) return;
     const width = textWidth(text) + 8;
     const x = Math.min(MIN_SCENE_WIDTH - 3 - width, Math.round(BOT_X - width / 2));
     const y = 23 + (Math.floor(this.time * 2) % 2);
+    this.bubble = { x: x + this.gap, y: y - 9, width, height: 24 };
     const tail = BOT_X - 2;
     ctx.fillStyle = INK;
     ctx.fillRect(x, y - 1, width, 14);
@@ -731,7 +778,8 @@ export class Scene {
     const x = 4;
     const y = 15 + pop;
     if (this.overclocked) {
-      const color = Math.floor(this.time * 10) % 2 === 0 ? '#ffd166' : '#ff6b4a';
+      const lit = this.calm || Math.floor(this.time * 10) % 2 === 0;
+      const color = lit ? '#ffd166' : '#ff6b4a';
       drawOutlinedText(ctx, 'OVERCLOCKED!', x, y, color, INK);
       drawOutlinedText(ctx, `x${this.combo}`, x, y + 10, '#ffffff', INK);
     } else {

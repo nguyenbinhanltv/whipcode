@@ -251,6 +251,8 @@ export class Sfx {
     voice: false,
     typing: false,
     weapon: 'whip',
+    reduceMotion: false,
+    silenceAfter: 0,
   };
   /** How far left and right the characters sound, 0 (together) to 1 (one per speaker). */
   spread = 0;
