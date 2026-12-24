@@ -17,7 +17,7 @@ and Antigravity are doing: which project, for how long, and whether one is waiti
 ## Install it
 
 Download the installer from the [latest release](https://github.com/nguyenbinhanltv/whipcode/releases/latest):
-the `.dmg` for a Mac with Apple silicon, the `.exe` for Windows if the release has one.
+the `.dmg` for a Mac with Apple silicon, the `.exe` for Windows.
 
 The app is not signed with a paid developer certificate, so the system stops the first launch:
 
