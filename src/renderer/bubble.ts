@@ -1,6 +1,6 @@
 import type { Worker } from '../shared/types';
 import { drawSmallText, drawText, smallTextWidth, textRise, textWidth } from './font';
-import { BOT_COLORS } from './sprites';
+import { BOT_COLORS } from './bot-art';
 import { INK, box, type Ctx } from './stage';
 
 export interface Rect {
@@ -15,12 +15,18 @@ export interface Bubble {
   /** On a tab sticking out of the bubble. */
   project: string | null;
   agent: Worker;
+  /** How full the context is in percent, on a second tab. */
+  context: number | null;
 }
+
+/** From the first colour to the last, the context gets full. */
+const levelColor = (percent: number): string =>
+  percent >= 80 ? '#e02b3c' : percent >= 60 ? '#c07a1a' : '#5a6078';
 
 /** A speech bubble with its tail at `tail`, no further right than `right`. Returns its outline. */
 export function drawBubble(
   ctx: Ctx,
-  { text, project, agent }: Bubble,
+  { text, project, agent, context }: Bubble,
   tail: number,
   right: number,
   time: number,
@@ -45,13 +51,17 @@ export function drawBubble(
   const line = (stem + '.'.repeat(shown)).padEnd(stem.length + dots.length) + rest;
   drawText(ctx, line, x + 4, y + 2, INK);
 
-  const name = project?.toUpperCase() ?? '';
-  const tab = smallTextWidth(name) + 6;
-  if (tab > 6) {
-    const top = y - 9 - rise;
-    box(ctx, x + 2, top, tab + 2, 9, INK);
-    box(ctx, x + 3, top + 1, tab, 8, BOT_COLORS[agent].body);
-    drawSmallText(ctx, name, x + 6, top + 2, '#ffffff');
+  const tabs = [
+    ...(project ? [{ title: project.toUpperCase(), color: BOT_COLORS[agent].body }] : []),
+    ...(context === null ? [] : [{ title: `${context}%`, color: levelColor(context) }]),
+  ].map((tab) => ({ ...tab, width: smallTextWidth(tab.title) + 6 }));
+  const top = y - 9 - rise;
+  let left = Math.min(x + 2, right - tabs.reduce((sum, tab) => sum + tab.width + 2, 0));
+  for (const tab of tabs) {
+    box(ctx, left, top, tab.width + 2, 9, INK);
+    box(ctx, left + 1, top + 1, tab.width, 8, tab.color);
+    drawSmallText(ctx, tab.title, left + 4, top + 2, '#ffffff');
+    left += tab.width + 1;
   }
   return { x, y: y - 9, width, height: 24 };
 }

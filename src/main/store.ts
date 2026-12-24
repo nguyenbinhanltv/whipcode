@@ -1,5 +1,9 @@
 import { readFileSync } from 'node:fs';
 import {
+  CHARACTERS,
+  CLOTHES,
+  HAIRS,
+  HAIR_COLORS,
   MAX_DESKS,
   SCENE_SCALES,
   VOLUMES,
@@ -9,6 +13,7 @@ import {
 } from '../shared/types';
 import { LANGUAGES } from '../shared/strings';
 import { writeJson } from './json-file';
+import { packName } from './packs';
 import { parseQuietHours } from './quiet-hours';
 
 export const DEFAULT_PORT = 4789;
@@ -48,6 +53,12 @@ const DEFAULTS: StoreData = {
   silenceAfter: 5,
   desks: MAX_DESKS,
   journal: true,
+  character: 'dev',
+  hair: 'messy',
+  hairColor: 'brown',
+  clothes: 'blue',
+  pack: '',
+  usage: false,
   position: null,
 };
 
@@ -90,6 +101,12 @@ function parse(raw: unknown): StoreData {
     silenceAfter: within(data['silenceAfter'], 0, 120, DEFAULTS.silenceAfter),
     desks: within(data['desks'], 1, MAX_DESKS, DEFAULTS.desks),
     journal: flag('journal'),
+    character: oneOf(CHARACTERS, data['character'], DEFAULTS.character),
+    hair: oneOf(HAIRS, data['hair'], DEFAULTS.hair),
+    hairColor: oneOf(HAIR_COLORS, data['hairColor'], DEFAULTS.hairColor),
+    clothes: oneOf(CLOTHES, data['clothes'], DEFAULTS.clothes),
+    pack: typeof data['pack'] === 'string' ? packName(data['pack']) : DEFAULTS.pack,
+    usage: flag('usage'),
     position:
       position && Number.isFinite(position.x) && Number.isFinite(position.y)
         ? { x: Math.round(position.x as number), y: Math.round(position.y as number) }

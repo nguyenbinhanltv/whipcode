@@ -70,7 +70,45 @@ export const WEAPONS = ['whip', 'feather', 'keyboard', 'fish'] as const;
 export type Weapon = (typeof WEAPONS)[number];
 
 /** Everything the renderer needs to know about the user's choices. */
-export interface OverlaySettings {
+/** Who holds the whip. */
+export const CHARACTERS = ['dev', 'cat'] as const;
+export const HAIRS = ['messy', 'short', 'long', 'bun'] as const;
+/** Of the hair, or of the cat's fur. */
+export const HAIR_COLORS = ['brown', 'black', 'blond', 'red', 'grey'] as const;
+export const CLOTHES = ['blue', 'green', 'purple', 'black', 'pink'] as const;
+
+export interface DevStyle {
+  character: (typeof CHARACTERS)[number];
+  hair: (typeof HAIRS)[number];
+  hairColor: (typeof HAIR_COLORS)[number];
+  clothes: (typeof CLOTHES)[number];
+}
+
+/** Width and height that a PNG with a character must have. */
+export const SHEET_SIZES = { dev: [256, 240], bot: [224, 312] } as const;
+
+/** A usage limit of the account. `used` is a percentage, `resetsAt` in milliseconds. */
+export interface Limit {
+  window: 'five_hour' | 'seven_day';
+  used: number;
+  resetsAt: number | null;
+}
+
+/** What Claude Code tells its status line, as far as we care. */
+export interface Usage {
+  session: string;
+  /** How full the context is, in percent. */
+  context: number | null;
+  limits: Limit[];
+}
+
+/** A PNG on its way from the settings window to a folder of its own. */
+export interface PackFile {
+  name: string;
+  data: Uint8Array;
+}
+
+export interface OverlaySettings extends DevStyle {
   /** Silences everything below as well. */
   muted: boolean;
   /** It is a quiet hour, which silences the overlay just like `muted`. */
@@ -88,6 +126,8 @@ export interface OverlaySettings {
   /** How many sessions may have a desk at the same time. */
   desks: number;
   language: Language;
+  /** Changes when the PNGs with characters do. */
+  spriteRevision: number;
 }
 
 export const MAX_DESKS = 3;
@@ -99,7 +139,7 @@ export interface QuietHours {
 }
 
 /** Everything the user can choose. */
-export interface Preferences extends Omit<OverlaySettings, 'quiet' | 'language'> {
+export interface Preferences extends Omit<OverlaySettings, 'quiet' | 'language' | 'spriteRevision'> {
   /** Null follows the system. */
   language: Language | null;
   /** An Electron accelerator, or empty for none. */
@@ -116,6 +156,10 @@ export interface Preferences extends Omit<OverlaySettings, 'quiet' | 'language'>
   remindQuestions: boolean;
   /** Note down how long agents worked and waited, per project. */
   journal: boolean;
+  /** Folder with your own characters, or empty for the built-in ones. */
+  pack: string;
+  /** Let Claude Code's status line report context and limits. */
+  usage: boolean;
 }
 
 /**
@@ -134,6 +178,11 @@ export interface SettingsPayload {
   /** Null when the system cannot open this copy at login. */
   openAtLogin: boolean | null;
   hooks: Record<Agent, { name: string; status: HookStatus }>;
+  packs: string[];
+  /** Claude Code already shows a status line that is not ours. */
+  statusLineTaken: boolean;
+  /** When the countdown ends, in milliseconds, or null while there is none. */
+  deadline: number | null;
 }
 
 export const SETTINGS_ACTIONS = ['toggleOpenAtLogin', 'openFile', 'whip'] as const;
@@ -146,7 +195,14 @@ export interface SettingsApi {
   change(changes: Partial<Preferences>): void;
   act(action: SettingsAction): void;
   connect(agent: Agent): void;
+  /** Starts a countdown, or stops it with null. */
+  countDown(minutes: number | null): void;
+  /** Returns what is wrong with the files, or null when the pack was added. */
+  addPack(name: string, files: PackFile[]): Promise<PackProblem | null>;
+  removePack(name: string): void;
 }
+
+export type PackProblem = 'nothing' | 'size' | 'failed';
 
 /**
  * Logical scene size in art pixels, and how many CSS pixels each one covers at each
@@ -165,6 +221,9 @@ export interface InitPayload {
   sprites: SpriteSources;
   /** What each session is busy with or waiting for, oldest first, to resume after a reload. */
   lastEvents: OverlayEvent[];
+  /** When the countdown ends, in milliseconds, or null while there is none. */
+  deadline: number | null;
+  usages: Usage[];
 }
 
 /** What the preload exposes as `window.whipper`. */
@@ -175,6 +234,15 @@ export interface WhipperApi {
   /** A question has been waiting, or a busy session has been silent, for a while. */
   onReminder(listener: (event: OverlayEvent) => void): void;
   onAchievement(listener: (title: Text) => void): void;
+  onDeadline(listener: (endsAt: number | null) => void): void;
+  /** The countdown is over. */
+  onAlarm(listener: () => void): void;
+  onUsage(listener: (usage: Usage) => void): void;
+  /** The PNGs with characters, again after `spriteRevision` has changed. */
+  sprites(): Promise<SpriteSources>;
+  /** Asks for the last seconds as a GIF. Answer with `saveReplay`. */
+  onCaptureReplay(listener: () => void): void;
+  saveReplay(gif: Uint8Array | null): void;
   /** For the statistics: a hit with its combo count, or a coffee that ended a strike or not. */
   recordHit(combo: number): void;
   recordCoffee(endedStrike: boolean): void;
@@ -210,4 +278,13 @@ export const IPC = {
   settingsChange: 'settings:change',
   settingsAct: 'settings:act',
   settingsConnect: 'settings:connect',
+  settingsCountDown: 'settings:count-down',
+  settingsAddPack: 'settings:add-pack',
+  settingsRemovePack: 'settings:remove-pack',
+  sprites: 'whipper:sprites',
+  deadline: 'whipper:deadline',
+  alarm: 'whipper:alarm',
+  usage: 'whipper:usage',
+  captureReplay: 'whipper:capture-replay',
+  saveReplay: 'whipper:save-replay',
 } as const;

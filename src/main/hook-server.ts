@@ -9,10 +9,11 @@ import {
   type Agent,
   type OverlayEvent,
   type TaskCount,
+  type Usage,
   type WhipperState,
 } from '../shared/types';
 import { drawable } from '../shared/letters';
-import { AgentHooks } from './agent-hooks';
+import { AgentHooks, readUsage } from './agent-hooks';
 
 const HOST = '127.0.0.1';
 const MAX_EVENT_BYTES = 4096;
@@ -21,6 +22,7 @@ const MAX_HOOK_BYTES = 16 * 1024 * 1024;
 
 /** `hostApp` is what the hook says about the app its session runs in. */
 export type OnEvent = (event: OverlayEvent, hostApp?: string) => void;
+export type OnUsage = (usage: Usage) => void;
 
 export interface HookServer {
   readonly url: string;
@@ -125,6 +127,7 @@ async function route(
   res: ServerResponse,
   hooks: AgentHooks,
   onEvent: OnEvent,
+  onUsage: OnUsage,
 ): Promise<void> {
   // Browsers always send Origin on cross-site POSTs; curl and hooks never do.
   // Refusing it stops any web page you visit from driving the overlay.
@@ -149,6 +152,11 @@ async function route(
     const body = await readBody(req, MAX_HOOK_BYTES);
     // Grok runs Claude's hooks as well as its own.
     if (agent === 'claude' && grok) return send(res, 200, {});
+    if (agent === 'claude' && eventName === 'StatusLine') {
+      const usage = readUsage(body);
+      if (usage) onUsage(usage);
+      return send(res, 200, {});
+    }
     for (const event of hooks.read(agent as Agent, eventName, body)) onEvent(event, hostApp);
     return send(res, 200, {});
   }
@@ -159,10 +167,11 @@ async function route(
 export function startHookServer(
   port: number,
   onEvent: OnEvent,
+  onUsage: OnUsage,
 ): Promise<HookServer> {
   const hooks = new AgentHooks();
   const server = createServer((req, res) => {
-    route(req, res, hooks, onEvent).catch((error: unknown) => {
+    route(req, res, hooks, onEvent, onUsage).catch((error: unknown) => {
       if (res.headersSent) {
         res.destroy();
         return;

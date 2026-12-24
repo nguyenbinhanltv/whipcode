@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import { IPC, type SettingsApi, type SettingsPayload } from '../shared/types';
+import { IPC, type PackProblem, type SettingsApi, type SettingsPayload } from '../shared/types';
 
 const api: SettingsApi = {
   load: () => ipcRenderer.invoke(IPC.settingsLoad) as Promise<SettingsPayload>,
@@ -9,6 +9,10 @@ const api: SettingsApi = {
   change: (changes) => ipcRenderer.send(IPC.settingsChange, changes),
   act: (action) => ipcRenderer.send(IPC.settingsAct, action),
   connect: (agent) => ipcRenderer.send(IPC.settingsConnect, agent),
+  countDown: (minutes) => ipcRenderer.send(IPC.settingsCountDown, minutes),
+  addPack: (name, files) =>
+    ipcRenderer.invoke(IPC.settingsAddPack, name, files) as Promise<PackProblem | null>,
+  removePack: (name) => ipcRenderer.send(IPC.settingsRemovePack, name),
 };
 
 contextBridge.exposeInMainWorld('settings', api);

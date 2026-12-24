@@ -1,7 +1,7 @@
 import type { Activity, Problem, TaskCount, Weapon } from '../shared/types';
 import type { AgentStatus } from './agents';
 import { drawOutlinedText, drawSmallText, smallTextWidth } from './font';
-import { BOT_COLORS } from './sprites';
+import { BOT_COLORS } from './bot-art';
 import { INK, box, type Ctx } from './stage';
 
 /** Small things around the characters. Like them, all of it is drawn in code. */

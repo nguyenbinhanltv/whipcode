@@ -255,6 +255,11 @@ export class Sfx {
     silenceAfter: 0,
     desks: 1,
     language: 'en',
+    character: 'dev',
+    hair: 'messy',
+    hairColor: 'brown',
+    clothes: 'blue',
+    spriteRevision: 0,
   };
   /** How far left and right the characters sound, 0 (together) to 1 (one per speaker). */
   spread = 0;
@@ -323,6 +328,18 @@ export class Sfx {
       [784, 988, 1175, 1568].forEach((frequency, i) => {
         scheduleTap(ctx, out, ctx.currentTime + 0.35 + i * 0.09, frequency, 0.2);
       });
+    });
+  }
+
+  /** The deadline is here: the beeps of a cheap alarm clock. */
+  alarm(): void {
+    this.play((ctx, out) => {
+      for (let round = 0; round < 4; round++) {
+        for (let beep = 0; beep < 4; beep++) {
+          const at = ctx.currentTime + 0.02 + round * 0.75 + beep * 0.11;
+          scheduleTap(ctx, out, at, 1976, 0.24);
+        }
+      }
     });
   }
 

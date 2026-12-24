@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { homedir } from 'node:os';
 import { test } from 'node:test';
-import { AgentHooks } from '../src/main/agent-hooks';
+import { AgentHooks, readUsage } from '../src/main/agent-hooks';
 import type { Agent } from '../src/shared/types';
 
 /** "state" or "state:label", or null when the overlay should not change. */
@@ -267,4 +267,29 @@ test('the tasks of a session are counted, not read', () => {
   create('4');
   assert.deepEqual(tasks(), { done: 0, total: 1 });
   assert.ok(!JSON.stringify(send('Stop')).includes('secret'));
+});
+
+test('context and limits come from the status line', () => {
+  const body = {
+    session_id: 'abc',
+    context_window: { used_percentage: 43.6, context_window_size: 200000 },
+    rate_limits: {
+      five_hour: { used_percentage: 81, resets_at: 1_800_000_000 },
+      seven_day: { used_percentage: 'a lot' },
+    },
+    workspace: { current_dir: '/secret' },
+  };
+  assert.deepEqual(readUsage(JSON.stringify(body)), {
+    session: 'abc',
+    context: 44,
+    limits: [{ window: 'five_hour', used: 81, resetsAt: 1_800_000_000_000 }],
+  });
+});
+
+test('a status line without numbers says nothing', () => {
+  const none = { session: '', context: null, limits: [] };
+  for (const body of ['{}', '[]', '{"context_window":null}', '{"context_window":{"used_percentage":null}}']) {
+    assert.deepEqual(readUsage(body), none, body);
+  }
+  assert.equal(readUsage('not json'), null);
 });

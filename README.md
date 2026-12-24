@@ -4,7 +4,7 @@
 [![Latest release](https://img.shields.io/github/v/release/nguyenbinhanltv/whipcode)](https://github.com/nguyenbinhanltv/whipcode/releases/latest)
 [![MIT licence](https://img.shields.io/github/license/nguyenbinhanltv/whipcode)](LICENSE)
 
-![A dev whips a robot, which types faster, asks a question and celebrates](docs/demo.gif)
+![A dev whips three robots at their desks. They type, count their tasks, ask a question and celebrate](docs/demo.gif)
 
 A tiny pixel-art overlay for your desktop. At the left edge of the screen, a dev in a `DEADLINE`
 headband with a very long whip. At the right edge, a bot typing for its life. They stand at the
@@ -91,10 +91,18 @@ Run `pnpm dist` on the system you are building for.
   session runs in comes to the front. It opens the app, not the exact window or tab.
 - **Something stuck:** when a busy session has not reported in for 5 minutes, the bot takes out a stopwatch
   and tells you. Long commands can be fine, so it only tells you once.
+- **Deadline:** choose **Deadline** in the menu, and the headband counts down. At the end an alarm rings, or you get
+  a notification while the overlay is hidden.
+- **Save the moment:** **Save the Last Seconds as GIF...** in the menu saves the last 6 seconds of the overlay, never
+  the rest of your screen. Project names are readable in it, so look at it before you share it.
+- **Context and limits:** see how full a Claude Code session is and how much of your limits is used. You have to
+  [turn it on](#context-and-limits).
 - **The calendar:** a desk lamp at night, hats around Christmas, and áo dài for Tết.
 
 Choose **Settings...** in the menu bar (macOS) or system tray (Windows) to change everything in one window: record
-a shortcut, try the weapons, connect agents. The app speaks English and Vietnamese (tiếng Việt), also in the
+a shortcut, try the weapons, connect agents, and dress the dev. There are four hairstyles, five hair colours and
+five colours of clothes, or let the boss cat hold the whip. To add characters you drew yourself, drop their PNG files
+on that window. [`assets/README.md`](assets/README.md) explains how to draw them. The app speaks English and Vietnamese (tiếng Việt), also in the
 speech bubbles, and follows your system until you choose one.
 
 The menu itself has the most used settings:
@@ -104,6 +112,8 @@ The menu itself has the most used settings:
 | Weapon          | Whip, feather, keyboard or fish                                                    |
 | Sound           | Volume, beep voices, typing sound (off by default) and quiet hours                 |
 | Look            | Size, opacity, number of desks, always on top, fewer flashes, full-screen apps, screen recording, position |
+| Deadline        | A countdown of 10, 25, 45 or 60 minutes. The settings window takes up to 240       |
+| Save the Last Seconds as GIF... | See above                                                          |
 | Reminders       | Open questions, and how long a silence may last                                    |
 | Shortcut        | A few key combinations, or none                                                    |
 | Connect Agents  | Adds or removes the hooks, see below                                               |
@@ -144,7 +154,7 @@ agents do not report the approval itself.
 
 The hooks pass their hook data, which includes commands and file contents, to the overlay on your
 machine. It reads only the names of the event, the tool and the working folder, the ids of the session and its
-tasks, and status flags. It does not store or log the rest. The journal keeps folder names and times for 30 days,
+tasks, and status flags. If you turn on context and limits, it also reads those percentages and when they reset. It does not store or log the rest. The journal keeps folder names and times for 30 days,
 in a file on your computer. On macOS the hooks also say which app the session runs
 in, so that a click can bring it to the front. If the overlay is closed, the hooks do nothing.
 
@@ -175,6 +185,23 @@ failures, so they do not slow Claude Code down or block it when the overlay is c
 
 On Windows, the menu adds [`hooks/claude-windows.json`](hooks/claude-windows.json) instead. There, Claude Code sends
 its events to the overlay itself, so you do not need Git Bash. Only `SessionEnd` runs a command, in PowerShell.
+
+#### Context and limits
+
+Turn on **Show context and limits** in the settings window. The speech bubble then shows how full the session's
+context is, the list you see when you hover a bot also shows your 5-hour and weekly limits, and the bot tells you once at
+80% and once at 95%.
+
+Claude Code gives these numbers only to its [status line](https://code.claude.com/docs/en/statusline), so this works
+for sessions in a terminal, not in the desktop app. Limits are there for Claude subscriptions, not for API keys.
+The setting adds a status line that shows nothing and passes the numbers on.
+
+There can be only one status line. If you have your own, the app keeps it and changes nothing. To have both, add one
+line to your script, after it has read its input into a variable, here `$input`:
+
+```bash
+curl -s -m 1 -o /dev/null -d "$input" http://127.0.0.1:4789/hook/claude/StatusLine || true
+```
 
 ### Codex
 
@@ -255,10 +282,15 @@ you save changes to the file, because it writes the file too, then start it agai
 | `opacity`         | 20 to 100                                                                             |
 | `size`            | `small`, `medium` or `large`                                                          |
 | `weapon`          | `whip`, `feather`, `keyboard` or `fish`                                               |
+| `character`       | `dev` or `cat`                                                                        |
+| `hair`            | `messy`, `short`, `long` or `bun`                                                     |
+| `hairColor`       | `brown`, `black`, `blond`, `red` or `grey`, also for the fur of the cat               |
+| `clothes`         | `blue`, `green`, `purple`, `black` or `pink`                                          |
+| `pack`            | The name of a folder in `packs`, next to `config.json`, or `""` for the built-in characters |
 | `volume`          | `low`, `medium` or `high`                                                             |
 | `silenceAfter`    | Minutes without news before the bot takes out its stopwatch, up to 120, or 0 for never |
 | `desks`           | How many sessions may have a desk at once, 1 to 3                                     |
-| `muted`, `voice`, `typing`, `alwaysOnTop`, `hideFromCapture`, `hideOverFullScreen`, `reduceMotion`, `remindQuestions`, `journal` | `true` or `false` |
+| `muted`, `voice`, `typing`, `alwaysOnTop`, `hideFromCapture`, `hideOverFullScreen`, `reduceMotion`, `remindQuestions`, `journal`, `usage` | `true` or `false` |
 
 After changing the port, pick **Connect Agents** again so that your hooks use the new one. If the port is
 taken, the overlay still runs and the menu says that hooks are off.
@@ -271,12 +303,14 @@ To use your own characters, see [`assets/README.md`](assets/README.md).
 ## Code map
 
 - `src/main/`: window, tray, hotkey, hook server and settings. `agent-hooks.ts` translates each agent's
-  hooks, `hook-installer.ts` writes them, `settings-window.ts` and `dialogs.ts` talk to you, `reminders.ts`, `journal.ts` and `stats.ts` do what their names say
+  hooks, `hook-installer.ts` writes them, `settings-window.ts` and `dialogs.ts` talk to you, `packs.ts` keeps your own
+  characters, `countdown.ts`, `reminders.ts`, `journal.ts` and `stats.ts` do what their names say
 - `src/preload/`: the only bridges between the two sides, one for each window
 - `src/renderer/`: `scene.ts` (brings everything together), `agents.ts` (which session gets a desk), `desk.ts`
-  (a bot and its desk), `whip.ts` (the whip and its curve), `stage.ts` (positions), `bubble.ts`, `sprites.ts` and
-  `props.ts` (art), `seasons.ts` (outfits), `temper.ts` (strikes), `particles.ts`, `audio.ts` (sounds),
-  `voice.ts` (beep voices), `chatter.ts` (who speaks when), `font.ts`, `app.ts` (startup, mouse handling) and `settings.ts` (the settings window)
+  (a bot and its desk), `whip.ts` (the whip and its curve), `stage.ts` (positions), `sprites.ts` (sprite sheets),
+  `dev-art.ts`, `bot-art.ts`, `props.ts` and `bubble.ts` (art), `gauges.ts` (context and limits), `replay.ts` and
+  `gif.ts` (the last seconds), `seasons.ts` (outfits), `temper.ts` (strikes), `particles.ts`, `audio.ts` (sounds),
+  `voice.ts` (beep voices), `chatter.ts` (who speaks when), `font.ts`, `app.ts` (startup), `mouse.ts` and `settings*.ts` (the settings window)
 - `src/shared/`: `types.ts` (types and IPC channel names both sides use), `strings.ts` (every text, with its
   translation) and `letters.ts` (what the pixel font can draw)
 - `Casks/` and `packaging/`: written by `scripts/packages.mjs` after each release

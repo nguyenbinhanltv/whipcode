@@ -2,6 +2,17 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.6.0] - 2026-12-24
+
+### Added
+
+- **Deadline** in the menu: the headband counts down, and an alarm rings at the end
+- Dress the dev: four hairstyles, hair colours and clothes. Or let the boss cat hold the whip
+- Add characters you drew yourself: drop their PNG files on the settings window
+- **Save the Last Seconds as GIF...** saves the last 6 seconds of the overlay
+- How full the context of a Claude Code session is and how much of your limits is used, for sessions in a terminal.
+  Turn it on in the settings window
+
 ## [0.5.0] - 2026-12-24
 
 ### Added
@@ -95,6 +106,7 @@ Not published as a release.
 - A local hook server that follows Claude Code, Codex, Grok Build and Antigravity, with one state per session
 - Generated sounds and beep voices
 
+[0.6.0]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.6.0
 [0.5.0]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.5.0
 [0.4.0]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.4.0
 [0.3.0]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.3.0

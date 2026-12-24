@@ -32,13 +32,15 @@ export interface AgentStatus {
   readonly turnSince: number | null;
   /** How many seconds the turn that just finished took. */
   readonly took: number | null;
+  /** How full its context is in percent, if it says so. */
+  readonly context: number | null;
   /** Its subagents that are not resting. */
   readonly helpers: readonly AgentStatus[];
 }
 
 type Writable<T> = { -readonly [K in keyof T]: T[K] };
 
-interface Slot extends Writable<Omit<AgentStatus, 'helpers'>> {
+interface Slot extends Writable<Omit<AgentStatus, 'helpers' | 'context'>> {
   helpers: Map<string, Slot>;
   /** What to go back to when an error clears. */
   afterError: BaseState;
@@ -60,6 +62,8 @@ const WAITING_URGENT_FOR = 2 * 60;
 const WAITING_STALE_AFTER = 60 * 60;
 /** Two busy sessions take turns no faster than this, so the bot does not flicker. */
 const HOLD = 4;
+/** Sessions can vanish without a word, so do not remember all of them. */
+const MAX_CONTEXTS = 50;
 /** More than any other rank, so a pinned session never has to give up its seat. */
 const PINNED = 5;
 
@@ -97,6 +101,8 @@ export class AgentBoard {
   /** The first seat is never empty. The others are free while there is nobody to fill them. */
   private seats: [Slot, ...(Slot | null)[]];
   private seq = 0;
+  /** Kept apart from the slots, because a resting session loses its slot but not its context. */
+  private readonly contexts = new Map<string, number>();
 
   constructor(private readonly now = (): number => Date.now() / 1000) {
     const first = blank('claude', '', this.now());
@@ -193,6 +199,15 @@ export class AgentBoard {
     this.choose();
   }
 
+  /** Notes how full a session's context is. */
+  measure(agent: Worker, session: string, percent: number): void {
+    const key = `${agent}/${session}`;
+    this.contexts.delete(key);
+    this.contexts.set(key, percent);
+    const oldest = this.contexts.keys().next().value;
+    if (this.contexts.size > MAX_CONTEXTS && oldest !== undefined) this.contexts.delete(oldest);
+  }
+
   update(): void {
     for (const slot of this.slots.values()) {
       this.age(slot);
@@ -244,11 +259,17 @@ export class AgentBoard {
 
   /** A session as the overlay shows it: when a subagent asks something, the session asks. */
   private present(slot: Slot): AgentStatus {
-    const helpers = [...slot.helpers.values()].map((one) => ({ ...one, helpers: [] }));
+    const helpers = [...slot.helpers.values()].map((one) => ({
+      ...one,
+      helpers: [],
+      context: null,
+    }));
+    const context = this.contexts.get(`${slot.agent}/${slot.session}`) ?? null;
     const asking = asks(slot) ? undefined : [...slot.helpers.values()].find(asks);
-    if (!asking) return { ...slot, helpers };
+    if (!asking) return { ...slot, helpers, context };
     const { state, label, since } = asking;
-    return { ...slot, state, label, since, activity: null, problem: null, took: null, helpers };
+    const passing = { activity: null, problem: null, took: null };
+    return { ...slot, state, label, since, ...passing, helpers, context };
   }
 
   private choose(): void {

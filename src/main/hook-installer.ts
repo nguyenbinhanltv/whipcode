@@ -60,7 +60,19 @@ export class HookInstaller {
     private readonly userHome = homedir(),
     private readonly env: NodeJS.ProcessEnv = process.env,
     private readonly platform = process.platform,
+    /** Whether Claude Code should report context and limits through its status line. */
+    private readonly usage = (): boolean => false,
   ) {}
+
+  /** Claude Code has room for one status line only, and that one is not ours. */
+  get statusLineTaken(): boolean {
+    try {
+      const { statusLine } = this.read('claude').data;
+      return statusLine !== undefined && !this.isOurs('claude', statusLine);
+    } catch {
+      return false;
+    }
+  }
 
   path(agent: Agent): string {
     return join(this.folder(agent), ...TARGETS[agent].file);
@@ -108,13 +120,23 @@ export class HookInstaller {
   /** Our hook file with the port that is really in use. */
   private ours(agent: Agent): Json {
     const { hooks, windowsHooks } = TARGETS[agent];
-    const text = JSON.stringify((this.platform === 'win32' && windowsHooks) || hooks);
-    return JSON.parse(text.replaceAll(`127.0.0.1:${DEFAULT_PORT}/`, `127.0.0.1:${this.port}/`)) as Json;
+    const windows = this.platform === 'win32';
+    const text = JSON.stringify({
+      ...((windows && windowsHooks) || hooks),
+      ...(agent === 'claude' && this.usage() ? { statusLine: statusLine(windows) } : {}),
+    });
+    const adapted = text.replaceAll(`127.0.0.1:${DEFAULT_PORT}/`, `127.0.0.1:${this.port}/`);
+    return JSON.parse(adapted) as Json;
   }
 
   private isOurs(agent: Agent, entry: unknown): boolean {
     const target = isObject(entry) ? (entry['command'] ?? entry['url']) : undefined;
     if (typeof target !== 'string') return false;
+    if (target.includes('/StatusLine')) {
+      // The user may have built our address into a status line of their own.
+      const plain = target.replace(/127\.0\.0\.1:\d+/, `127.0.0.1:${DEFAULT_PORT}`);
+      return [true, false].some((windows) => statusLine(windows)['command'] === plain);
+    }
     // `/event` was used before each agent had an address of its own.
     return (
       new RegExp(`//127\\.0\\.0\\.1:\\d+/hook/${agent}\\b`).test(target) ||
@@ -132,6 +154,7 @@ export class HookInstaller {
       if (!isObject(value)) return value;
       return Object.fromEntries(
         Object.entries(value)
+          .filter(([, child]) => !this.isOurs(agent, child))
           .map(([key, child]) => [key, child, clean(child)] as const)
           .filter(([, before, after]) => !(isHollow(after) && !isHollow(before)))
           .map(([key, , after]) => [key, after]),
@@ -152,7 +175,10 @@ export class HookInstaller {
       }
       return from;
     };
-    return merge(data, this.ours(agent)) as Json;
+    const { statusLine: line, ...ours } = this.ours(agent);
+    // The user's own status line stays.
+    const free = line !== undefined && !('statusLine' in data);
+    return merge(data, free ? { ...ours, statusLine: line } : ours) as Json;
   }
 
   private write(agent: Agent, data: Json, raw: string | null): string | null {
@@ -170,6 +196,14 @@ export class HookInstaller {
     return backup;
   }
 }
+
+/** Passes on what Claude Code tells its status line, and shows nothing itself. */
+const statusLine = (windows: boolean): Json => ({
+  type: 'command',
+  command: windows
+    ? `curl.exe -s -m 1 -o NUL -d "@-" http://127.0.0.1:${DEFAULT_PORT}/hook/claude/StatusLine`
+    : `curl -s -m 1 -o /dev/null -d @- http://127.0.0.1:${DEFAULT_PORT}/hook/claude/StatusLine || true`,
+});
 
 const isHollow = (value: unknown): boolean =>
   Array.isArray(value) ? value.length === 0 : isObject(value) && Object.keys(value).length === 0;

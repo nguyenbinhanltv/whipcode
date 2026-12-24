@@ -3,17 +3,20 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mock, test } from 'node:test';
+import { Countdown, MAX_COUNTDOWN } from '../src/main/countdown';
 import { isSafeAccelerator } from '../src/shared/accelerator';
 import { isQuiet, parseQuietHours } from '../src/main/quiet-hours';
 import { HostApps } from '../src/main/host-apps';
 import { Reminders } from '../src/main/reminders';
 import { Stats } from '../src/main/stats';
 import { isNewer } from '../src/main/version';
+import { AgentBoard } from '../src/renderer/agents';
+import { Gauges } from '../src/renderer/gauges';
 import { isDark, outfitFor } from '../src/renderer/seasons';
 import { Temper } from '../src/renderer/temper';
 import { clockTime } from '../src/renderer/time';
 import { roughTime } from '../src/shared/strings';
-import type { OverlayEvent } from '../src/shared/types';
+import type { OverlayEvent, Usage } from '../src/shared/types';
 
 const at = (time: string): Date => new Date(`2026-06-01T${time}:00`);
 
@@ -197,4 +200,70 @@ test('only a real bundle id is remembered and opened', () => {
   assert.equal(hosts.has(at('b')), false);
   assert.equal(hosts.show(at('b')), false);
   assert.deepEqual(opened, ['com.apple.Terminal']);
+});
+
+test('a countdown ends once, stays for a minute and is gone', () => {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
+  try {
+    const seen: (number | null | 'end')[] = [];
+    const countdown = new Countdown(
+      () => seen.push(countdown.endsAt),
+      () => seen.push('end'),
+    );
+    countdown.start(25);
+    mock.timers.tick(5 * 60_000);
+    countdown.start(10);
+    mock.timers.tick(10 * 60_000);
+    assert.deepEqual(seen, [1000 + 25 * 60_000, 1000 + 15 * 60_000, 'end']);
+    mock.timers.tick(60_000);
+    assert.equal(seen.at(-1), null);
+
+    countdown.start(5);
+    countdown.stop();
+    mock.timers.tick(10 * 60_000);
+    assert.equal(seen.filter((one) => one === 'end').length, 1);
+    countdown.start(100_000);
+    assert.equal(countdown.minutes, MAX_COUNTDOWN);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test('the bot warns once at 80% and once at 95%', () => {
+  const gauges = new Gauges(new AgentBoard());
+  const context = (percent: number, session = 's'): number | null =>
+    gauges.read({ session, context: percent, limits: [] })?.percent ?? null;
+  assert.deepEqual([50, 79, 80, 85, 94, 95, 99].map((percent) => context(percent)), [
+    null,
+    null,
+    80,
+    null,
+    null,
+    95,
+    null,
+  ]);
+  assert.equal(context(81, 'other'), 81);
+  // Compacting makes room, so the next time counts again.
+  assert.equal(context(20), null);
+  assert.equal(context(82), 82);
+});
+
+test('limits show until they reset', () => {
+  const gauges = new Gauges(new AgentBoard());
+  const now = Date.now();
+  const usage: Usage = {
+    session: 's',
+    context: null,
+    limits: [
+      { window: 'five_hour', used: 83, resetsAt: now + 60_000 },
+      { window: 'seven_day', used: 41, resetsAt: null },
+    ],
+  };
+  assert.deepEqual(gauges.read(usage), { text: '5h limit: {0}%', percent: 83, account: true });
+  assert.match(gauges.lines('en', now)[0] ?? '', /^5h limit: 83%, resets /);
+  assert.match(gauges.lines('vi', now)[0] ?? '', /^Hạn mức 5h: 83%, mở lại /);
+  assert.deepEqual(gauges.lines('en', now + 120_000), ['Week limit: 41%']);
+  // A session without limits does not erase what another one said.
+  gauges.read({ session: 'b', context: 10, limits: [] });
+  assert.equal(gauges.lines('en', now).length, 2);
 });

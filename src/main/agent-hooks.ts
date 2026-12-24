@@ -1,5 +1,13 @@
 import { homedir } from 'node:os';
-import { MAX_LABEL_LENGTH, type Agent, type OverlayEvent, type Problem, type TaskCount } from '../shared/types';
+import {
+  MAX_LABEL_LENGTH,
+  type Agent,
+  type Limit,
+  type OverlayEvent,
+  type Problem,
+  type TaskCount,
+  type Usage,
+} from '../shared/types';
 import { RecentMap } from './recent';
 
 /**
@@ -229,6 +237,35 @@ interface Last {
 interface TaskList {
   open: Set<string>;
   done: Set<string>;
+}
+
+const LIMITS = ['five_hour', 'seven_day'] as const;
+
+function percentage(source: Json): number | null {
+  const value = source['used_percentage'];
+  return typeof value === 'number' && value >= 0 ? Math.min(100, Math.round(value)) : null;
+}
+
+/** Context and limits, from what Claude Code passes to its status line. */
+export function readUsage(body: string): Usage | null {
+  let payload: Json;
+  try {
+    payload = asObject(JSON.parse(body));
+  } catch {
+    return null;
+  }
+  const limits = LIMITS.flatMap((window): Limit[] => {
+    const limit = asObject(asObject(payload['rate_limits'])[window]);
+    const used = percentage(limit);
+    const resets = limit['resets_at'];
+    const resetsAt = typeof resets === 'number' ? resets * 1000 : null;
+    return used === null ? [] : [{ window, used, resetsAt }];
+  });
+  return {
+    session: text(payload, 'session_id').slice(0, MAX_ID),
+    context: percentage(asObject(payload['context_window'])),
+    limits,
+  };
 }
 
 export class AgentHooks {

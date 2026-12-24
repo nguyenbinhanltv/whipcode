@@ -16,19 +16,23 @@ import {
   type Agent,
   type InitPayload,
   type Mark,
+  type PackFile,
   type SettingsPayload,
   type Worker,
   type OverlayEvent,
   type OverlaySettings,
   type SpriteSources,
+  type Usage,
 } from '../shared/types';
 import { say as translate, sayLabel, type Language } from '../shared/strings';
-import { checkForUpdates, connectAgent, type Say } from './dialogs';
+import { Countdown } from './countdown';
+import { checkForUpdates, connectAgent, removePack, saveReplay, type Say } from './dialogs';
 import { HookInstaller, TARGETS } from './hook-installer';
 import { startHookServer, type HookServer } from './hook-server';
 import { HostApps } from './host-apps';
 import { Journal } from './journal';
 import { registerWhipHotkey, unregisterHotkeys } from './hotkey';
+import { Packs } from './packs';
 import { isQuiet } from './quiet-hours';
 import { RecentMap } from './recent';
 import { Reminders, isQuestion, type ReminderKind } from './reminders';
@@ -46,19 +50,24 @@ const MIN_WHIP_INTERVAL_MS = 80;
 /** How often to look whether a quiet hour has begun or ended. */
 const CLOCK_MS = 20_000;
 
+const toUrl = (png: Buffer): string => `data:image/png;base64,${png.toString('base64')}`;
+
 /** A sheet in <userData>/assets overrides one shipped in the app's assets folder. */
 function loadSheet(name: string): string | null {
   for (const dir of [app.getPath('userData'), app.getAppPath()]) {
     const file = join(dir, 'assets', name);
-    if (existsSync(file)) return `data:image/png;base64,${readFileSync(file).toString('base64')}`;
+    if (existsSync(file)) return toUrl(readFileSync(file));
   }
   return null;
 }
 
-function loadSheets(): SpriteSources {
+function loadSheets(packs: Packs, pack: string): SpriteSources {
   const names = ['dev', ...WORKERS] as const;
   return Object.fromEntries(
-    names.map((name) => [name, loadSheet(`${name}-sheet.png`)]),
+    names.map((name) => {
+      const png = packs.read(pack, name);
+      return [name, png ? toUrl(png) : loadSheet(`${name}-sheet.png`)];
+    }),
   ) as SpriteSources;
 }
 
@@ -74,7 +83,10 @@ async function main(): Promise<void> {
   const { win } = overlay;
   const lastEvents = new RecentMap<OverlayEvent>();
   const port = resolvePort(store);
-  const installer = new HookInstaller(port);
+  const installer = new HookInstaller(port, undefined, undefined, undefined, () => store.get('usage'));
+  const packs = new Packs(join(app.getPath('userData'), 'packs'));
+  let spriteRevision = 0;
+  const usages = new RecentMap<Usage>();
   let hookServer: HookServer | null = null;
   let lastWhip = 0;
   let quiet = isQuiet(store.get('quietHours'));
@@ -126,6 +138,26 @@ async function main(): Promise<void> {
     send(IPC.achievement, title),
   );
 
+  const countdown = new Countdown(
+    () => {
+      send(IPC.deadline, countdown.endsAt);
+      refreshTray();
+    },
+    () => {
+      if (overlay.visible) return send(IPC.alarm, null);
+      if (!Notification.isSupported()) return;
+      new Notification({
+        title: say('Time is up!'),
+        body: say('{0} minutes are over.', countdown.minutes),
+        silent: store.get('muted') || quiet,
+      }).show();
+    },
+  );
+  const countDown = (minutes: unknown): void => {
+    if (typeof minutes === 'number' && minutes > 0) countdown.start(minutes);
+    else countdown.stop();
+  };
+
   const broadcast = (event: OverlayEvent): void => {
     // A whip is momentary, so it never replaces the state a reload should restore.
     if (event.state !== 'whip') {
@@ -165,6 +197,11 @@ async function main(): Promise<void> {
     silenceAfter: store.get('silenceAfter'),
     desks: store.get('desks'),
     language: language(),
+    character: store.get('character'),
+    hair: store.get('hair'),
+    hairColor: store.get('hairColor'),
+    clothes: store.get('clothes'),
+    spriteRevision,
   });
   const change = (changes: Partial<StoreData>): void => {
     store.update(changes);
@@ -174,8 +211,11 @@ async function main(): Promise<void> {
     if ('hideOverFullScreen' in changes) overlay.applySpaces();
     if ('opacity' in changes || 'hideFromCapture' in changes) overlay.applyLook();
     if ('size' in changes) overlay.applySize();
+    if ('pack' in changes) spriteRevision += 1;
     send(IPC.settings, settings());
     refreshTray();
+    // The status line is part of the hooks, so they have to be written again.
+    if ('usage' in changes && installer.status('claude') === 'outdated') connect('claude');
   };
 
   // An unpackaged copy would register the bare Electron binary.
@@ -198,6 +238,9 @@ async function main(): Promise<void> {
       hooks: Object.fromEntries(
         AGENTS.map((agent) => [agent, { name: TARGETS[agent].name, status: installer.status(agent) }]),
       ) as SettingsPayload['hooks'],
+      packs: packs.list(),
+      statusLineTaken: installer.statusLineTaken,
+      deadline: countdown.endsAt,
     }),
   );
 
@@ -215,6 +258,8 @@ async function main(): Promise<void> {
       journal.clear();
       refreshTray();
     },
+    countDown,
+    saveReplay: () => send(IPC.captureReplay, null),
     openSettings: () => settingsWindow.open(),
     checkForUpdates: () => void checkForUpdates(say),
     quit: () => app.quit(),
@@ -240,6 +285,7 @@ async function main(): Promise<void> {
       },
       journal: journal.report(language()),
       openAtLogin: openAtLogin(),
+      deadline: countdown.endsAt,
     });
   }
   refreshTray();
@@ -263,10 +309,16 @@ async function main(): Promise<void> {
     IPC.init,
     (): InitPayload => ({
       settings: settings(),
-      sprites: loadSheets(),
+      sprites: loadSheets(packs, store.get('pack')),
       lastEvents: [...lastEvents.values()],
+      deadline: countdown.endsAt,
+      usages: [...usages.values()],
     }),
   );
+  ipcMain.handle(IPC.sprites, () => loadSheets(packs, store.get('pack')));
+  ipcMain.on(IPC.saveReplay, (_event: IpcMainEvent, gif: unknown) => {
+    void saveReplay(gif instanceof Uint8Array ? gif : null, say);
+  });
   ipcMain.on(IPC.setInteractive, (_event: IpcMainEvent, interactive: unknown) =>
     overlay.setInteractive(interactive === true),
   );
@@ -318,6 +370,22 @@ async function main(): Promise<void> {
   ipcMain.on(IPC.settingsConnect, (event, agent: unknown) => {
     if (fromSettings(event) && AGENTS.includes(agent as Agent)) connect(agent as Agent);
   });
+  ipcMain.on(IPC.settingsCountDown, (event, minutes: unknown) => {
+    if (fromSettings(event)) countDown(minutes);
+  });
+  ipcMain.handle(IPC.settingsAddPack, (event, name: unknown, files: unknown) => {
+    if (!settingsWindow.owns(event.sender.id) || typeof name !== 'string') return null;
+    const result = packs.add(name, Array.isArray(files) ? (files as PackFile[]) : []);
+    if ('problem' in result) return result.problem;
+    change({ pack: result.pack });
+    return null;
+  });
+  ipcMain.on(IPC.settingsRemovePack, (event, name: unknown) => {
+    if (!fromSettings(event) || typeof name !== 'string' || !packs.list().includes(name)) return;
+    void removePack(packs.path(name), name, say).then((removed) => {
+      if (removed) change({ pack: '' });
+    });
+  });
   ipcMain.on(IPC.settingsAct, (event, wanted: unknown) => {
     const action = SETTINGS_ACTIONS.find((one) => one === wanted);
     if (!fromSettings(event) || !action) return;
@@ -340,6 +408,7 @@ async function main(): Promise<void> {
   app.on('will-quit', () => {
     unregisterHotkeys();
     clearInterval(clock);
+    countdown.stop();
     if (trayTimer) clearTimeout(trayTimer);
     reminders.clear();
     stats.flush();
@@ -361,6 +430,9 @@ async function main(): Promise<void> {
         ...(hosts.has(event) ? { canOpen: true } : {}),
         ...(mark ? { mark } : {}),
       });
+    }, (usage) => {
+      usages.set(usage.session, usage);
+      send(IPC.usage, usage);
     });
     const address = hookServer.url.replace('http://', '');
     hookStatus = () => say('Hooks: {0}', address);

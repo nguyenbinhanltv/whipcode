@@ -98,6 +98,8 @@ export interface TrayState {
   journal: JournalReport;
   /** Null when the system cannot open this copy at login. */
   openAtLogin: boolean | null;
+  /** When the countdown ends, in milliseconds, or null while there is none. */
+  deadline: number | null;
 }
 
 export interface TrayActions {
@@ -108,6 +110,9 @@ export interface TrayActions {
   connect(agent: Agent): void;
   toggleOpenAtLogin(): void;
   clearJournal(): void;
+  /** Starts a countdown, or stops it with null. */
+  countDown(minutes: number | null): void;
+  saveReplay(): void;
   openSettings(): void;
   checkForUpdates(): void;
   quit(): void;
@@ -121,6 +126,9 @@ const QUIET_HOURS: readonly QuietHours[] = [
   { from: '18:00', to: '09:00' },
   { from: '09:00', to: '17:00' },
 ];
+
+/** Minutes until a deadline. The settings window takes any other number. */
+const COUNTDOWNS = [10, 25, 45, 60];
 
 const HOOK_LABELS: Record<HookStatus, Text> = {
   missing: 'not installed',
@@ -146,6 +154,9 @@ const VOLUME_LABELS: Record<Volume, Text> = {
 /** `CommandOrControl+Shift+W` the way the system writes it. */
 const readable = (accelerator: string): string =>
   accelerator.replace('CommandOrControl', process.platform === 'darwin' ? 'Cmd' : 'Ctrl');
+
+const shortTime = (time: number): string =>
+  new Date(time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 export class AppTray {
   private readonly tray: Tray;
@@ -205,6 +216,23 @@ export class AppTray {
           label: say('Weapon'),
           submenu: choose(WEAPONS, weapon, (w) => say(WEAPON_LABELS[w]), (next) => ({ weapon: next })),
         },
+        {
+          label: say('Deadline'),
+          submenu: [
+            ...(state.deadline === null
+              ? []
+              : [
+                  { label: say('Ends at {0}', shortTime(state.deadline)), enabled: false },
+                  { label: say('Stop the Clock'), click: () => actions.countDown(null) },
+                  { type: 'separator' as const },
+                ]),
+            ...COUNTDOWNS.map((minutes) => ({
+              label: say('In {0} Minutes', minutes),
+              click: () => actions.countDown(minutes),
+            })),
+          ],
+        },
+        { label: say('Save the Last Seconds as GIF...'), click: () => actions.saveReplay() },
         { type: 'separator' },
         {
           label: say(muted ? 'Unmute Sound' : 'Mute Sound'),
@@ -221,7 +249,7 @@ export class AppTray {
             ...choose<QuietHours | null>(
               withCurrent([null, ...QUIET_HOURS], quietHours),
               quietHours,
-              (hours) => 
+              (hours) =>
                 hours ? say('Quiet from {0} to {1}', hours.from, hours.to) : say('No Quiet Hours'),
               (hours) => ({ quietHours: hours }),
             ),
@@ -242,7 +270,7 @@ export class AppTray {
             ...choose(
               Array.from({ length: MAX_DESKS }, (_, i) => MAX_DESKS - i),
               settings.desks,
-              (desks) => 
+              (desks) =>
                 desks === 1 ? say('One Desk for Everyone') : say('Up to {0} Desks', desks),
               (desks) => ({ desks }),
             ),
@@ -274,7 +302,7 @@ export class AppTray {
             ...choose(
               withCurrent<number>(SILENCES, settings.silenceAfter),
               settings.silenceAfter,
-              (minutes) => 
+              (minutes) =>
                 minutes === 0
                   ? say('Ignore Long Silence')
                   : say('After {0} Silent Minutes', minutes),

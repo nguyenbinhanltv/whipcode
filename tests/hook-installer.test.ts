@@ -173,3 +173,39 @@ test('a linked settings file stays a link', { skip: process.platform === 'win32'
   assert.ok(readFileSync(real, 'utf8').includes('/hook/claude'));
   assert.ok(existsSync(real));
 });
+
+const withUsage = (usage: boolean, platform: NodeJS.Platform = 'darwin'): HookInstaller =>
+  new HookInstaller(5123, home, {}, platform, () => usage);
+
+test('the status line comes and goes with the setting', () => {
+  const path = writeMine();
+  for (const platform of ['darwin', 'win32'] as const) {
+    withUsage(false, platform).install('claude');
+    assert.equal(read(path)['statusLine'], undefined);
+    assert.equal(withUsage(true, platform).status('claude'), 'outdated');
+    withUsage(true, platform).install('claude');
+    assert.match(JSON.stringify(read(path)['statusLine']), /127\.0\.0\.1:5123\/hook\/claude\/StatusLine/);
+    assert.equal(withUsage(true, platform).status('claude'), 'on');
+    assert.equal(withUsage(true, platform).statusLineTaken, false);
+    assert.equal(withUsage(false, platform).status('claude'), 'outdated');
+  }
+  withUsage(true).uninstall('claude');
+  assert.deepEqual(read(path), { ...MINE, hooks: { ...MINE.hooks } });
+});
+
+test("the user's own status line stays, even with our address in it", () => {
+  for (const command of [
+    '~/.claude/statusline.sh',
+    'tee >(curl -s -d @- http://127.0.0.1:5123/hook/claude/StatusLine) | ~/.claude/statusline.sh',
+  ]) {
+    const statusLine = { type: 'command', command };
+    const path = writeMine({ ...MINE, statusLine });
+    const installer = withUsage(true);
+    assert.equal(installer.statusLineTaken, true);
+    installer.install('claude');
+    assert.deepEqual(read(path)['statusLine'], statusLine);
+    assert.equal(installer.status('claude'), 'on');
+    installer.uninstall('claude');
+    assert.deepEqual(read(path)['statusLine'], statusLine);
+  }
+});

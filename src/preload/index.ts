@@ -5,6 +5,8 @@ import {
   type InitPayload,
   type OverlayEvent,
   type OverlaySettings,
+  type SpriteSources,
+  type Usage,
   type WhipperApi,
 } from '../shared/types';
 
@@ -23,6 +25,20 @@ const api: WhipperApi = {
   onAchievement: (listener) => {
     ipcRenderer.on(IPC.achievement, (_event, title: Text) => listener(title));
   },
+  onDeadline: (listener) => {
+    ipcRenderer.on(IPC.deadline, (_event, endsAt: number | null) => listener(endsAt));
+  },
+  onAlarm: (listener) => {
+    ipcRenderer.on(IPC.alarm, () => listener());
+  },
+  onUsage: (listener) => {
+    ipcRenderer.on(IPC.usage, (_event, usage: Usage) => listener(usage));
+  },
+  sprites: () => ipcRenderer.invoke(IPC.sprites) as Promise<SpriteSources>,
+  onCaptureReplay: (listener) => {
+    ipcRenderer.on(IPC.captureReplay, () => listener());
+  },
+  saveReplay: (gif) => ipcRenderer.send(IPC.saveReplay, gif),
   recordHit: (combo) => ipcRenderer.send(IPC.recordHit, combo),
   recordCoffee: (endedStrike) => ipcRenderer.send(IPC.recordCoffee, endedStrike),
   openSession: (agent, session) => ipcRenderer.send(IPC.openSession, agent, session),

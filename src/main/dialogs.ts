@@ -1,3 +1,5 @@
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { app, dialog, shell, type MessageBoxOptions } from 'electron';
 import type { Text } from '../shared/strings';
 import type { Agent } from '../shared/types';
@@ -52,6 +54,43 @@ export async function connectAgent(installer: HookInstaller, agent: Agent, say: 
       message: say('Could not change {0}', path),
       detail: String(error),
     });
+  }
+}
+
+/** Asks, then moves the folder of a pack to the trash. */
+export async function removePack(folder: string, name: string, say: Say): Promise<boolean> {
+  const answer = await ask({
+    type: 'question',
+    message: say('Remove the characters "{0}"?', name),
+    detail: say('The folder goes to the trash.'),
+    buttons: [say('Remove'), say('Cancel')],
+    defaultId: 0,
+    cancelId: 1,
+  });
+  if (answer !== 0) return false;
+  await shell.trashItem(folder);
+  return true;
+}
+
+/** Lets the user choose where the GIF goes, and shows it there. */
+export async function saveReplay(gif: Uint8Array | null, say: Say): Promise<void> {
+  if (!gif) {
+    const detail = say('Show the overlay first and wait a moment.');
+    await ask({ type: 'info', message: say('Nothing to save yet.'), detail });
+    return;
+  }
+  app.focus({ steal: true });
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+  const { filePath } = await dialog.showSaveDialog({
+    defaultPath: join(app.getPath('pictures'), `claude-whipper-${stamp}.gif`),
+    filters: [{ name: 'GIF', extensions: ['gif'] }],
+  });
+  if (!filePath) return;
+  try {
+    await writeFile(filePath, gif);
+    shell.showItemInFolder(filePath);
+  } catch (error) {
+    await ask({ type: 'error', message: say('Could not save the GIF.'), detail: String(error) });
   }
 }
 

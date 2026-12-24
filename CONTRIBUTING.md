@@ -46,6 +46,8 @@ recording.
   online only when the user asks it to check for updates.
 - **Small.** No runtime dependencies. Art, icons and sounds are drawn and generated in code, so there are no
   audio files, and image files only for the installer icon and the documentation.
+- **Light.** The overlay runs all day. Drawing slows down when nothing moves, so check the CPU use when you add
+  something that moves.
 - **Careful with other people's files.** Changes to an agent's settings keep everything that is not ours and
   leave a backup.
 

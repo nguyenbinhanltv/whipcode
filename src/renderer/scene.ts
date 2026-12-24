@@ -4,6 +4,7 @@ import {
   type Worker,
   type Mark,
   type OverlayEvent,
+  type Usage,
   type Weapon,
 } from '../shared/types';
 import { say, type Language, type Text } from '../shared/strings';
@@ -11,12 +12,15 @@ import { AgentBoard, type AgentStatus, type BaseState } from './agents';
 import type { Sfx } from './audio';
 import { Chatter } from './chatter';
 import { Desk, describe, type Room, type Sheets } from './desk';
-import { drawOutlinedText, drawSmallText, drawText, textWidth } from './font';
+import { bandAt } from './dev-art';
+import { drawOutlinedText, drawSmallText, drawText, smallTextWidth, textWidth } from './font';
+import { Gauges } from './gauges';
 import { Particles } from './particles';
 import { RACK, drawRack } from './props';
 import type { Outfit } from './seasons';
-import { BOT_COLORS } from './sprites';
+import { BOT_COLORS } from './bot-art';
 import { BOT_X, DEV_POS, INK, drawShadow, type Ctx } from './stage';
+import { clockTime } from './time';
 import { Whip, drawFlashArc } from './whip';
 
 export type { Sheets } from './desk';
@@ -74,7 +78,10 @@ export class Scene implements Room {
 
   time = 0;
   private mugLeft = 0;
-  private banner = { title: '', left: 0 };
+  private banner = { head: '', title: '', left: 0 };
+  /** When the countdown ends, in milliseconds. */
+  deadline: number | null = null;
+  private readonly gauges: Gauges;
 
   weapon: Weapon = 'whip';
   outfit: Outfit = 'plain';
@@ -88,6 +95,7 @@ export class Scene implements Room {
     private readonly sfx: Sfx,
     private readonly events: SceneEvents,
   ) {
+    this.gauges = new Gauges(this.board);
     this.chatter = new Chatter((speaker, line) => sfx.speak(speaker, line));
     const [first, ...others] = DESK_OFFSETS;
     this.desks = [new Desk(first, this), ...others.map((offset) => new Desk(offset, this))];
@@ -123,9 +131,17 @@ export class Scene implements Room {
     return this.board.active.map((status) => this.row(status));
   }
 
+  /** How much of the account's limits is used, for the end of the list. */
+  get limits(): string[] {
+    return this.gauges.lines(this.language);
+  }
+
   private row(status: AgentStatus): SessionRow {
-    const { agent, session, canOpen, mark, name, project } = status;
-    const text = describe(status, this) ?? say(this.language, status.state === 'idle' ? 'resting' : status.state);
+    const { agent, session, canOpen, mark, name, project, context } = status;
+    const { language } = this;
+    const doing =
+      describe(status, this) ?? say(language, status.state === 'idle' ? 'resting' : status.state);
+    const text = context === null ? doing : say(language, '{0}, {1}% full', doing, context);
     return { agent, session, canOpen, mark, name: project ?? name ?? agent, text };
   }
 
@@ -205,8 +221,23 @@ export class Scene implements Room {
   }
 
   celebrate(title: Text): void {
-    this.banner = { title: say(this.language, title), left: BANNER_FOR };
+    this.banner = { head: 'ACHIEVEMENT!', title: say(this.language, title), left: BANNER_FOR };
     this.sfx.unlock();
+  }
+
+  /** The countdown is over. */
+  alarm(): void {
+    this.banner = { head: 'DEADLINE!', title: say(this.language, 'Time is up!'), left: BANNER_FOR };
+    this.sfx.alarm();
+  }
+
+  /** Context and limits, as Claude Code reports them. The bot speaks up when they run low. */
+  measure(usage: Usage, quietly = false): void {
+    const warning = this.gauges.read(usage);
+    if (!warning || quietly) return;
+    const seated = this.desks.filter(({ status }) => status?.agent === 'claude');
+    const desk = seated.find(({ status }) => status?.session === usage.session);
+    (desk ?? (warning.account ? seated[0] : undefined))?.say(warning.text, warning.percent);
   }
 
   /** At the desk under `x`, or else at the one that matters most. */
@@ -320,6 +351,7 @@ export class Scene implements Room {
     drawShadow(ctx, DEV_POS.x + 11, 32);
     if (whipping.behindDev) swing();
     this.sheets.dev.draw(ctx, whipping.devAnimation, this.time, DEV_POS.x, DEV_POS.y);
+    if (this.deadline !== null) this.drawCountdown(ctx, this.deadline);
     // The lash passes behind the desks on its way, and wraps around the one it is meant for.
     const target = this.desks.indexOf(whipping.target);
     onBotSide(() => {
@@ -347,12 +379,29 @@ export class Scene implements Room {
     this.drawBanner(ctx);
   }
 
+  /** On the headband, or over the head of a dev that was not drawn by us. */
+  private drawCountdown(ctx: Ctx, deadline: number): void {
+    const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+    const text = clockTime(left);
+    const urgent = left <= 60;
+    const lit = this.calm || Math.floor(this.time * 2) % 2 === 0;
+    const color = urgent && lit ? '#ffd166' : '#ffffff';
+    if (this.sheets.band) {
+      const { x, y } = bandAt(this.whipping.devAnimation, this.time);
+      const start = DEV_POS.x + x - Math.floor(smallTextWidth(text) / 2);
+      drawSmallText(ctx, text, start, DEV_POS.y + y, color);
+    } else {
+      const start = DEV_POS.x + 27 - Math.floor(textWidth(text) / 2);
+      drawOutlinedText(ctx, text, start, DEV_POS.y - 10, color, INK);
+    }
+  }
+
   private drawBubbles(ctx: Ctx): void {
     this.desks.forEach((desk, i) => desk.drawBubble(ctx, i > 0));
   }
 
   private drawBanner(ctx: Ctx): void {
-    const { title, left } = this.banner;
+    const { head, title, left } = this.banner;
     if (left <= 0) return;
     // Slides down at first and back up at the end.
     const y = 40 - Math.round(Math.max(0, 1 - left * 4, 1 - (BANNER_FOR - left) * 4) * 60);
@@ -364,7 +413,7 @@ export class Scene implements Room {
     ctx.fillRect(x, y, width, 22);
     ctx.fillStyle = '#fff8f0';
     ctx.fillRect(x + 1, y + 1, width - 2, 20);
-    drawSmallText(ctx, 'ACHIEVEMENT!', x + 5, y + 3, '#e07a4b');
+    drawSmallText(ctx, head, x + 5, y + 3, '#e07a4b');
     drawText(ctx, title, x + 5, y + 11, INK);
   }
 

@@ -15,6 +15,8 @@ import {
   type Weapon,
 } from '../shared/types';
 import { drawWeapon } from './props';
+import { characterSection, drawCharacter } from './settings-character';
+import { card, checkbox, el, select } from './settings-kit';
 import { Whip } from './whip';
 
 declare global {
@@ -33,23 +35,8 @@ let recording = false;
 const say = (text: Text, ...values: (string | number)[]): string =>
   translate(now.language, text, ...values);
 
-type Child = Node | string;
-
-function el<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  set: Partial<HTMLElementTagNameMap[K]> = {},
-  ...children: Child[]
-): HTMLElementTagNameMap[K] {
-  const element = Object.assign(document.createElement(tag), set);
-  element.append(...children);
-  return element;
-}
-
 const section = (title: Text, ...rows: (HTMLElement | null)[]): HTMLElement =>
   el('section', {}, el('h2', {}, say(title)), card(...rows));
-
-const card = (...rows: (HTMLElement | null)[]): HTMLElement =>
-  el('div', { className: 'card' }, ...rows.filter((row) => row !== null));
 
 /** A labelled control. The id also keeps the focus where it was when the page is redrawn. */
 function row(id: string, title: Text, control: HTMLElement, note?: Text): HTMLElement {
@@ -61,28 +48,8 @@ function row(id: string, title: Text, control: HTMLElement, note?: Text): HTMLEl
 
 type Flag = { [K in keyof Preferences]: Preferences[K] extends boolean ? K : never }[keyof Preferences];
 
-function checkbox(checked: boolean, onChange: (checked: boolean) => void): HTMLInputElement {
-  const box = el('input', { type: 'checkbox', checked });
-  box.addEventListener('change', () => onChange(box.checked));
-  return box;
-}
-
 const toggle = (key: Flag, title: Text, note?: Text): HTMLElement =>
   row(key, title, checkbox(now.values[key], (on) => api.change({ [key]: on })), note);
-
-function select<T extends string | number>(
-  options: readonly (readonly [T, string])[],
-  current: T,
-  onChange: (value: T) => void,
-): HTMLSelectElement {
-  const list = el('select', {}, ...options.map(([value, text]) => new Option(text, String(value))));
-  list.value = String(current);
-  list.addEventListener('change', () => {
-    const chosen = options.find(([value]) => String(value) === list.value);
-    if (chosen) onChange(chosen[0]);
-  });
-  return list;
-}
 
 // -- Shortcut -------------------------------------------------------------------
 
@@ -270,6 +237,27 @@ function quietRow(): HTMLElement {
   return result;
 }
 
+function countdownRow(): HTMLElement {
+  const { deadline } = now;
+  const label = el('label', { htmlFor: 'countdown' }, say('Deadline'));
+  if (deadline !== null) {
+    const time = new Date(deadline).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const stop = { type: 'button', id: 'countdown', onclick: () => api.countDown(null) } as const;
+    label.append(el('small', {}, say('Ends at {0}', time)));
+    return el('div', { className: 'row' }, label, el('button', stop, say('Stop the Clock')));
+  }
+  const input = el('input', { type: 'number', min: '1', max: '240', value: '25', id: 'countdown' });
+  const start = (): void => api.countDown(Number(input.value));
+  return el(
+    'div',
+    { className: 'row' },
+    label,
+    input,
+    say('minutes'),
+    el('button', { type: 'button', id: 'start-countdown', onclick: start }, say('Start')),
+  );
+}
+
 function silenceRow(): HTMLElement {
   const input = el('input', { type: 'number', min: '0', max: '120', value: String(now.values.silenceAfter) });
   input.addEventListener('change', () => api.change({ silenceAfter: Number(input.value) }));
@@ -314,8 +302,20 @@ function render(): void {
         ? null
         : row('login', 'Open at Login', checkbox(now.openAtLogin, () => api.act('toggleOpenAtLogin'))),
       shortcutRow(),
+      countdownRow(),
     ),
-    section('Agents', ...AGENTS.map(agentRow)),
+    section(
+      'Agents',
+      ...AGENTS.map(agentRow),
+      toggle(
+        'usage',
+        'Show context and limits',
+        now.statusLineTaken
+          ? 'Your own status line is in the way. The README shows how to combine them.'
+          : 'For Claude Code in a terminal. Uses its status line.',
+      ),
+    ),
+    characterSection(now, say, api),
     weaponCards(),
     section(
       'Look',
@@ -369,6 +369,7 @@ function render(): void {
   );
   if (focused) document.getElementById(focused)?.focus();
   drawPreviews();
+  drawCharacter();
 }
 
 api.onUpdate((payload) => {
@@ -380,5 +381,8 @@ api.onUpdate((payload) => {
 void api.load().then((payload) => {
   now = payload;
   render();
-  window.setInterval(drawPreviews, 120);
+  window.setInterval(() => {
+    drawPreviews();
+    drawCharacter();
+  }, 120);
 });

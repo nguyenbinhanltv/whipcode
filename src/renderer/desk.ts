@@ -2,6 +2,7 @@ import { MIN_SCENE_WIDTH, type Worker } from '../shared/types';
 import { letters } from '../shared/letters';
 import { roughTime, say, sayLabel, type Language, type Text } from '../shared/strings';
 import type { AgentStatus } from './agents';
+import { BOT_COLORS } from './bot-art';
 import { drawBubble, type Rect } from './bubble';
 import { drawOutlinedText, drawSmallText, smallTextWidth } from './font';
 import type { Particles } from './particles';
@@ -18,7 +19,6 @@ import {
 } from './props';
 import type { Outfit } from './seasons';
 import {
-  BOT_COLORS,
   BOT_LAYOUT,
   type BotAnimation,
   type DevAnimation,
@@ -46,6 +46,8 @@ const KEYS = { x: 108, y: 82, columns: 11, rows: 2 };
 
 export interface Sheets {
   dev: SpriteSheet<DevAnimation>;
+  /** The dev wears our headband, which has room for the countdown. */
+  band: boolean;
   bots: Record<Worker, SpriteSheet<BotAnimation>>;
 }
 
@@ -147,8 +149,8 @@ export class Desk {
     }
   }
 
-  private say(text: Text): void {
-    this.remark = { text: say(this.room.language, text), left: REMARK_FOR };
+  say(text: Text, ...values: number[]): void {
+    this.remark = { text: say(this.room.language, text, ...values), left: REMARK_FOR };
   }
 
   /** A weapon lands here. */

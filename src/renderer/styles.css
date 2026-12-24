@@ -159,6 +159,10 @@ body {
   margin-right: 7px;
 }
 
+#sessions .limit {
+  opacity: 0.7;
+}
+
 #sessions .open {
   cursor: pointer;
 }
