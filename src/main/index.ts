@@ -34,7 +34,7 @@ import {
   type Usage,
 } from '../shared/types';
 import { ruleFor, type ProjectMark } from '../shared/projects';
-import { roughTime, say as translate, sayLabel, timeOfDay, type Language } from '../shared/strings';
+import { languageOf, roughTime, say as translate, sayLabel, timeOfDay, type Language } from '../shared/strings';
 import { Attention, needsYou } from './attention';
 import { CommandRunner } from './commands';
 import { Connections } from './connections';
@@ -67,6 +67,8 @@ import { ACHIEVEMENTS, Stats } from './stats';
 import { Store, resolvePort, type StoreData } from './store';
 import { SessionNames } from './session-names';
 import { AppTray } from './tray';
+import { UpdateWatch } from './update-watch';
+import { DOWNLOAD_PAGE, findUpdate } from './updates';
 import { OverlayWindow } from './window';
 
 // Safe mode is the only mode: nothing in this app sends keystrokes, signals or
@@ -143,7 +145,7 @@ async function main(): Promise<void> {
   };
 
   const language = (): Language =>
-    store.get('language') ?? (app.getLocale().startsWith('vi') ? 'vi' : 'en');
+    store.get('language') ?? languageOf(app.getLocale());
   const say: Say = (text, ...values) => translate(language(), text, ...values);
   let hookStatus = (): string => say('Hooks: starting...');
 
@@ -157,7 +159,10 @@ async function main(): Promise<void> {
   /** The latest news of every open session and subagent. */
   const sessions = new RecentMap<OverlayEvent>();
   const names = new SessionNames();
-  const connections = new Connections(installer, () => settingsWindow.refresh());
+  const connections = new Connections(installer, () => {
+    settingsWindow.refresh();
+    guide.refresh();
+  });
   let portTaken: number | null = null;
   const journal = new Journal(join(app.getPath('userData'), 'journal.json'), () =>
     store.get('journal'),
@@ -357,6 +362,10 @@ async function main(): Promise<void> {
     reduceMotion: store.get('reduceMotion'),
     silenceAfter: store.get('silenceAfter'),
     desks: store.get('desks'),
+    swapped: store.get('swapped'),
+    close: store.get('close'),
+    bigText: store.get('bigText'),
+    stateSigns: store.get('stateSigns'),
     projects: store.get('projects'),
     language: language(),
     character: store.get('character'),
@@ -373,7 +382,7 @@ async function main(): Promise<void> {
     if ('alwaysOnTop' in changes) overlay.applyAlwaysOnTop();
     if ('hideOverFullScreen' in changes) overlay.applySpaces();
     if ('opacity' in changes || 'hideFromCapture' in changes) overlay.applyLook();
-    if ('size' in changes) overlay.applySize();
+    if ('size' in changes || 'bigText' in changes) overlay.applySize();
     if ('pack' in changes) spriteRevision += 1;
     send(IPC.settings, settings());
     refreshTray();
@@ -411,33 +420,44 @@ async function main(): Promise<void> {
 
   // An unpackaged copy would register the bare Electron binary.
   const openAtLogin = (): boolean | null =>
-    app.isPackaged ? app.getLoginItemSettings().openAtLogin : null;
+    app.isPackaged && process.platform !== 'linux' ? app.getLoginItemSettings().openAtLogin : null;
 
   const toggleOpenAtLogin = (): void => {
     app.setLoginItemSettings({ openAtLogin: !openAtLogin() });
     refreshTray();
   };
   const connect = (agent: Agent): void => void connectAgent(installer, agent, say).then(refreshTray);
+  const settingsPayload = (): SettingsPayload => ({
+    values: store.all,
+    language: language(),
+    platform: process.platform,
+    version: app.getVersion(),
+    hotkeysActive,
+    quietUntil: snoozedUntil,
+    knownProjects: knownProjects(),
+    openAtLogin: openAtLogin(),
+    hooks: connections.all,
+    portTaken,
+    packs: packs.list(),
+    displays: overlay.displays,
+    statusLineTaken: installer.statusLineTaken,
+    deadline: countdown.endsAt,
+  });
   const settingsWindow = new PageWindow({
     name: 'settings',
     width: 620,
     height: 720,
     channels: { payload: IPC.settingsPayload, show: IPC.settingsShow },
-    payload: (): SettingsPayload => ({
-      values: store.all,
-      language: language(),
-      platform: process.platform,
-      version: app.getVersion(),
-      hotkeysActive,
-      quietUntil: snoozedUntil,
-      knownProjects: knownProjects(),
-      openAtLogin: openAtLogin(),
-      hooks: connections.all,
-      portTaken,
-      packs: packs.list(),
-      statusLineTaken: installer.statusLineTaken,
-      deadline: countdown.endsAt,
-    }),
+    payload: settingsPayload,
+  });
+  /** For new users. It changes the same things as the settings do, in the same way. */
+  const guide = new PageWindow({
+    name: 'guide',
+    preload: 'settings',
+    width: 560,
+    height: 720,
+    channels: { payload: IPC.settingsPayload, show: IPC.settingsShow },
+    payload: settingsPayload,
   });
   const journalWindow = new PageWindow({
     name: 'journal',
@@ -464,6 +484,12 @@ async function main(): Promise<void> {
     const all = new Set([...journal.projects, ...open, ...Object.keys(store.get('projects'))]);
     return [...all].sort((a, b) => a.localeCompare(b));
   };
+
+  const updates = new UpdateWatch(store, findUpdate, (version) => {
+    const open = (): void => void shell.openExternal(DOWNLOAD_PAGE);
+    inform(say('Version {0} is available.', version), say('Click to open the download page.'), open);
+    refreshTray();
+  });
 
   const tray = new AppTray({
     goTo,
@@ -493,6 +519,11 @@ async function main(): Promise<void> {
     saveReplay: () => send(IPC.captureReplay, null),
     openSettings: (section) => settingsWindow.open(section),
     openJournal: () => journalWindow.open(),
+    openGuide: () => guide.open(),
+    moveTo: (display) => {
+      overlay.moveTo(display);
+      overlay.show();
+    },
     checkForUpdates: () => void checkForUpdates(say),
     quit: () => app.quit(),
   });
@@ -505,6 +536,7 @@ async function main(): Promise<void> {
 
   function refreshTray(): void {
     settingsWindow.refresh();
+    guide.refresh();
     tray.update({
       say,
       visible: overlay.visible,
@@ -534,6 +566,8 @@ async function main(): Promise<void> {
       quests: store.get('quests') ? { today: quests.today, streak: quests.streak } : null,
       journal: journal.report(language()),
       openAtLogin: openAtLogin(),
+      displays: overlay.displays,
+      newVersion: updates.found,
       deadline: countdown.endsAt,
     });
   }
@@ -545,6 +579,7 @@ async function main(): Promise<void> {
     if (snoozedUntil !== null && Date.now() >= snoozedUntil) snooze(false);
     // An old question stops counting without any news.
     showWaiting();
+    void updates.check();
     const now = silentNow();
     if (now !== quiet) {
       quiet = now;
@@ -662,11 +697,10 @@ async function main(): Promise<void> {
     clipboard.write([new ClipboardItem({ 'image/png': picture })]).catch(notCopied);
   });
 
-  // The settings window may change more than the overlay, so check who is asking.
-  const fromSettings = (event: IpcMainEvent): boolean => settingsWindow.owns(event.sender.id);
-  ipcMain.handle(IPC.settingsLoad, (event) =>
-    settingsWindow.owns(event.sender.id) ? settingsWindow.payload : null,
-  );
+  // The settings and the guide may change more than the overlay, so check who is asking.
+  const fromSettings = ({ sender }: Pick<IpcMainEvent, 'sender'>): boolean =>
+    settingsWindow.owns(sender.id) || guide.owns(sender.id);
+  ipcMain.handle(IPC.settingsLoad, (event) => (fromSettings(event) ? settingsPayload() : null));
   ipcMain.on(IPC.settingsChange, (event, changes: unknown) => {
     if (fromSettings(event)) change(store.accept(changes));
   });
@@ -694,6 +728,11 @@ async function main(): Promise<void> {
   });
   ipcMain.on(IPC.settingsCountDown, (event, minutes: unknown) => {
     if (fromSettings(event)) countDown(minutes);
+  });
+  ipcMain.on(IPC.settingsMoveTo, (event, display: unknown) => {
+    if (!fromSettings(event) || typeof display !== 'number') return;
+    overlay.moveTo(display);
+    refreshTray();
   });
   ipcMain.handle(IPC.settingsAddPack, (event, name: unknown, files: unknown) => {
     if (!settingsWindow.owns(event.sender.id) || typeof name !== 'string') return null;
@@ -729,15 +768,16 @@ async function main(): Promise<void> {
   app.on('second-instance', () => overlay.show());
   app.on('window-all-closed', () => app.quit());
   app.on('will-quit', () => {
+    // First what must not get lost, whatever happens to the rest.
+    stats.flush();
+    quests.flush();
+    journal.flush();
     unregisterHotkeys();
     clearInterval(clock);
     clearInterval(watch);
     countdown.stop();
     if (trayTimer) clearTimeout(trayTimer);
     reminders.clear();
-    stats.flush();
-    quests.flush();
-    journal.flush();
     tray.destroy();
     void hookServer?.close();
   });
@@ -745,7 +785,7 @@ async function main(): Promise<void> {
   try {
     hookServer = await startHookServer(port, (event, hostApp) => {
       if (connections.hear(event)) return broadcast(event);
-      if (process.platform === 'darwin') hosts.remember(event, hostApp);
+      hosts.remember(event, hostApp);
       const mark = markOf(event);
       if (mark === 'hidden') return;
       folders.remember(event, hostApp);
@@ -779,6 +819,7 @@ async function main(): Promise<void> {
     console.error(`[hooks] could not listen on port ${port}:`, error);
   }
   refreshTray();
+  if (store.fresh) guide.open();
 }
 
 if (app.requestSingleInstanceLock()) {

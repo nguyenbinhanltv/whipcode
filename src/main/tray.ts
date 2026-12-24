@@ -15,6 +15,7 @@ import {
   WEAPONS,
   type Agent,
   type Backdrop,
+  type DisplayChoice,
   type HookStatus,
   type OverlayEvent,
   type QuietHours,
@@ -148,6 +149,9 @@ export interface TrayState {
   journal: JournalReport;
   /** Null when the system cannot open this copy at login. */
   openAtLogin: boolean | null;
+  displays: DisplayChoice[];
+  /** The newer version the weekly check has found. */
+  newVersion: string | null;
   /** When the countdown ends, in milliseconds, or null while there is none. */
   deadline: number | null;
 }
@@ -171,6 +175,8 @@ export interface TrayActions {
   /** `section` is the id of a heading to start at. */
   openSettings(section?: string): void;
   openJournal(): void;
+  openGuide(): void;
+  moveTo(display: number): void;
   checkForUpdates(): void;
   quit(): void;
 }
@@ -409,6 +415,26 @@ export class AppTray {
             },
             toggle('Office Cat', settings.officeCat, { officeCat: !settings.officeCat }),
             { type: 'separator' },
+            toggle('Bigger Text', settings.bigText, { bigText: !settings.bigText }),
+            toggle('Show States as Shapes', settings.stateSigns, { stateSigns: !settings.stateSigns }),
+            { type: 'separator' },
+            toggle('Bots on the Left', settings.swapped, { swapped: !settings.swapped }),
+            toggle('Stand Close Together', settings.close, { close: !settings.close }),
+            ...(state.displays.length < 2
+              ? []
+              : [
+                  {
+                    label: say('Display'),
+                    submenu: state.displays.map(({ id, name, current }) => ({
+                      label: name,
+                      type: 'radio' as const,
+                      checked: current,
+                      click: () => actions.moveTo(id),
+                    })),
+                  },
+                ]),
+            { label: say('Reset Position'), click: () => actions.resetPosition() },
+            { type: 'separator' },
             toggle('Always on Top', settings.alwaysOnTop, { alwaysOnTop: !settings.alwaysOnTop }),
             toggle('Reduce Flashes and Shaking', settings.reduceMotion, {
               reduceMotion: !settings.reduceMotion,
@@ -423,7 +449,6 @@ export class AppTray {
             toggle('Hide from Screen Recording', settings.hideFromCapture, {
               hideFromCapture: !settings.hideFromCapture,
             }),
-            { label: say('Reset Position'), click: () => actions.resetPosition() },
           ],
         },
         {
@@ -525,7 +550,11 @@ export class AppTray {
               },
             ]),
         { label: say('Settings...'), click: () => actions.openSettings() },
-        { label: say('Check for Updates...'), click: () => actions.checkForUpdates() },
+        { label: say('Show the Guide...'), click: () => actions.openGuide() },
+        {
+          label: state.newVersion ? say('Version {0} is available.', state.newVersion) : say('Check for Updates...'),
+          click: () => actions.checkForUpdates(),
+        },
         { type: 'separator' },
         { label: state.hookStatus, enabled: false },
         { label: say('Quit'), click: () => actions.quit() },

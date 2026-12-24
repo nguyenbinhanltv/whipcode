@@ -1,7 +1,8 @@
-import { MARKS, SCENE_HEIGHT, type Mark } from '../shared/types';
+import { MARKS, type Mark } from '../shared/types';
 import { say, type Language, type Text } from '../shared/strings';
 import { byId, canvas } from './page';
 import type { Scene, SessionRow } from './scene';
+import { signPath } from './state-signs';
 
 const TOOLBAR_LINGER_MS = 900;
 const SESSIONS_REFRESH_MS = 500;
@@ -14,7 +15,9 @@ const HIT_SLOP = 2;
 const HIT_ALPHA = 128;
 /** Pulled back this far, in art pixels, the whip lands at full force. */
 const PULL_FOR = 46;
-/** How far the dev's clickable area reaches from the edge of the screen, in art pixels. */
+/** How wide the list of sessions can get, with its distance to what is next to it, in CSS pixels. */
+const LIST_ROOM = 330;
+/** How far the dev's clickable area reaches from the edge of the scene, in art pixels. */
 const DEV_REACH = 96;
 
 const toolbar = byId('toolbar', HTMLDivElement);
@@ -53,6 +56,15 @@ const MARK_ICONS: Record<Mark, { path: string; on: Text; off: Text }> = {
   },
 };
 
+function drawing(outline: string, size: number): SVGSVGElement {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', `0 0 ${size} ${size}`);
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', outline);
+  svg.append(path);
+  return svg;
+}
+
 function markButton(mark: Mark, on: boolean, language: Language): HTMLButtonElement {
   const icon = MARK_ICONS[mark];
   const button = document.createElement('button');
@@ -62,37 +74,41 @@ function markButton(mark: Mark, on: boolean, language: Language): HTMLButtonElem
   button.title = say(language, on ? icon.on : icon.off);
   button.setAttribute('aria-label', button.title);
   button.setAttribute('aria-pressed', String(on));
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', '0 0 9 9');
-  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  path.setAttribute('d', icon.path);
-  svg.append(path);
-  button.append(svg);
+  button.append(drawing(icon.path, 9));
   return button;
 }
 
-/** From the page to art pixels. */
-function toScene(clientX: number, clientY: number): { x: number; y: number } {
-  const box = canvas.getBoundingClientRect();
-  return {
-    x: Math.floor(((clientX - box.left) / box.width) * canvas.width),
-    y: Math.floor(((clientY - box.top) / box.height) * SCENE_HEIGHT),
-  };
+/** A square with a colour, or the shape of a state in that colour. */
+function rowIcon({ color, sign }: SessionRow, shaped: boolean): Element {
+  if (!shaped) {
+    const dot = document.createElement('i');
+    dot.style.background = color;
+    return dot;
+  }
+  const svg = drawing(signPath(sign), 7);
+  svg.classList.add('sign');
+  svg.style.color = color;
+  return svg;
 }
 
-/** `reach` is how far the desks extend from the right edge, in art pixels. */
-function overScene(
-  ctx: CanvasRenderingContext2D,
-  clientX: number,
-  clientY: number,
-  reach: number,
-): boolean {
-  const { x, y } = toScene(clientX, clientY);
-  if (x < 0 || y < 0 || x >= canvas.width || y >= SCENE_HEIGHT) return false;
-  // The lash flying past the middle of the screen must not catch clicks.
-  if (x > DEV_REACH && x < canvas.width - reach) return false;
+/** From the page to a pixel of the canvas. */
+function toPixel(clientX: number, clientY: number): [column: number, row: number] {
+  const box = canvas.getBoundingClientRect();
+  return [
+    Math.floor(((clientX - box.left) / box.width) * canvas.width),
+    Math.floor(((clientY - box.top) / box.height) * canvas.height),
+  ];
+}
+
+function overScene(ctx: CanvasRenderingContext2D, clientX: number, clientY: number, scene: Scene): boolean {
+  const [column, row] = toPixel(clientX, clientY);
+  if (column < 0 || row < 0 || column >= canvas.width || row >= canvas.height) return false;
+  const { x } = scene.locate(column, row);
+  // The lash flying past the middle of the screen must not catch clicks, nor a sign next to the dev.
+  const reach = scene.deskWidth + BUBBLE_REACH * (scene.bigText ? 2 : 1);
+  if (x < 0 || (x > DEV_REACH && x < scene.width - reach)) return false;
   const size = HIT_SLOP * 2 + 1;
-  const { data } = ctx.getImageData(x - HIT_SLOP, y - HIT_SLOP, size, size);
+  const { data } = ctx.getImageData(column - HIT_SLOP, row - HIT_SLOP, size, size);
   for (let i = 3; i < data.length; i += 4) {
     if ((data[i] ?? 0) >= HIT_ALPHA) return true;
   }
@@ -129,7 +145,9 @@ export function wireMouse(
     document.body.classList.toggle('hot', next);
   };
   const over = ({ clientX, clientY }: MouseEvent): boolean =>
-    overScene(ctx, clientX, clientY, scene.deskWidth + BUBBLE_REACH);
+    overScene(ctx, clientX, clientY, scene);
+  const toScene = (event: MouseEvent): { x: number; y: number } =>
+    scene.locate(...toPixel(event.clientX, event.clientY));
   let listed: SessionRow[] = [];
   const listSessions = (): void => {
     const show = toolbar.classList.contains('visible') && !toolbar.classList.contains('at-dev');
@@ -138,17 +156,18 @@ export function wireMouse(
     if (!show) return;
     // Next to the last desk in use, so that it covers none of them.
     const scale = canvas.clientWidth / canvas.width;
-    sessionList.style.right = `${scene.deskWidth * scale}px`;
+    const beyondDev = scene.margin * scale >= LIST_ROOM;
+    const edge = `${(beyondDev ? scene.width : scene.deskWidth) * scale}px`;
+    sessionList.style.right = scene.swapped ? 'auto' : edge;
+    sessionList.style.left = scene.swapped ? edge : 'auto';
     listed = sessions.slice(0, MAX_SESSIONS_LISTED);
     const items = listed.map((row) => {
       const item = document.createElement('li');
       item.classList.toggle('open', row.canOpen);
-      const dot = document.createElement('i');
-      dot.style.background = row.color;
       const text = document.createElement('span');
       text.textContent = `${row.name}: ${row.text}`;
       if (row.canOpen) text.title = say(scene.language, 'Click to open its app');
-      item.append(dot, text, ...MARKS.map((mark) => markButton(mark, row.mark === mark, scene.language)));
+      item.append(rowIcon(row, scene.stateSigns), text, ...MARKS.map((mark) => markButton(mark, row.mark === mark, scene.language)));
       return item;
     });
     const hidden = sessions.length - items.length;
@@ -208,11 +227,18 @@ export function wireMouse(
     const hit = onToolbar || over(event);
     setInteractive(hit);
     if (hit && !onToolbar) {
-      toolbar.classList.toggle('at-dev', event.clientX < window.innerWidth / 2);
+      const nearDev = toScene(event).x < scene.width / 2;
+      toolbar.classList.toggle('at-dev', nearDev);
+      const away = (scene.margin * canvas.clientWidth) / canvas.width;
+      toolbar.style.setProperty('--margin', `${nearDev ? away : 0}px`);
     }
     if (hit) showToolbar();
     // Crossing empty space between the bot and the toolbar should not close it at once.
     else if (toolbar.classList.contains('visible')) hideToolbarSoon();
+  });
+  api.onMouse((clientX, clientY) => {
+    const below = document.elementFromPoint(clientX, clientY) ?? document.documentElement;
+    below.dispatchEvent(new MouseEvent('mousemove', { clientX, clientY, bubbles: true }));
   });
   document.documentElement.addEventListener('mouseleave', () => {
     if (dragging || grip) return;
@@ -222,7 +248,7 @@ export function wireMouse(
 
   canvas.addEventListener('pointerdown', (event) => {
     if (event.button !== 0 || !over(event)) return;
-    const { x, y } = toScene(event.clientX, event.clientY);
+    const { x, y } = toScene(event);
     if (open(scene.openableAt(x, y)) || scene.fix(x, y) || scene.stroke(x, y)) return;
     if (!scene.grips(x)) return onWhip(x);
     // The whip is in your hand now: pull it back as far as you like, and let go.
@@ -231,7 +257,7 @@ export function wireMouse(
   });
   canvas.addEventListener('pointermove', (event) => {
     if (!grip) return;
-    const { x, y } = toScene(event.clientX, event.clientY);
+    const { x, y } = toScene(event);
     scene.pull(Math.min(1, Math.hypot(x - grip.x, y - grip.y) / PULL_FOR));
     onPull();
   });
@@ -274,7 +300,7 @@ export function wireMouse(
   });
   document.addEventListener('contextmenu', (event) => {
     event.preventDefault();
-    const onBot = event.target === canvas && event.clientX > window.innerWidth / 2;
+    const onBot = event.target === canvas && toScene(event).x > scene.width / 2;
     if (onBot && over(event)) onCoffee();
   });
 }

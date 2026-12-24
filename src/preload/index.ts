@@ -50,6 +50,9 @@ const api: WhipperApi = {
   onUsage: (listener) => {
     ipcRenderer.on(IPC.usage, (_event, usage: Usage) => listener(usage));
   },
+  onMouse: (listener) => {
+    ipcRenderer.on(IPC.mouse, (_event, [x, y]: [number, number]) => listener(x, y));
+  },
   sprites: () => ipcRenderer.invoke(IPC.sprites) as Promise<SpriteSources>,
   onCaptureReplay: (listener) => {
     ipcRenderer.on(IPC.captureReplay, () => listener());

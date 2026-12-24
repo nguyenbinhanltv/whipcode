@@ -1,4 +1,4 @@
-/** What the pixel font can draw: printable ASCII, đ, and letters with the accents below. */
+/** What the pixel font can draw: printable ASCII, a few more signs, and letters with the accents below. */
 
 export const ACCENTS = {
   grave: '\u0300',
@@ -10,6 +10,7 @@ export const ACCENTS = {
   hook: '\u0309',
   horn: '\u031b',
   dotBelow: '\u0323',
+  cedilla: '\u0327',
 } as const;
 
 const KNOWN = new Set<string>(Object.values(ACCENTS));
@@ -29,7 +30,7 @@ export function drawable(text: string, limit: number): string {
     .filter((char) => !/^\p{M}$/u.test(char))
     .map((char) => {
       const { base, accents } = decompose(char);
-      return /^[ -~đĐ]$/.test(base) ? (base + accents.join('')).normalize('NFC') : '?';
+      return /^[ -~đĐß¿¡]$/.test(base) ? (base + accents.join('')).normalize('NFC') : '?';
     });
   return line.slice(0, limit).join('').trim();
 }

@@ -1,6 +1,6 @@
 {
   "name": "whipper",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "description": "Shows your sessions in the Claude Whipper overlay: a pixel-art dev with a whip, and a desk for every session.",
   "author": {
     "name": "nguyenbinhanltv"

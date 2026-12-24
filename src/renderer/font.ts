@@ -19,6 +19,9 @@ const COLUMNS = GLYPHS.split(' ').map((hex) =>
   [0, 2, 4, 6, 8].map((i) => Number.parseInt(hex.slice(i, i + 2), 16)),
 );
 
+/** The columns of `ß`. */
+const SHARP_S = [0x7e, 0x01, 0x49, 0x36, 0x00];
+
 /** Horizontal advance per character: 5 columns plus 1 of spacing. */
 export const CHAR_ADVANCE = 6;
 
@@ -40,15 +43,19 @@ function dotsOf(char: string): Dot[] {
   const known = GLYPH_CACHE.get(char);
   if (known) return known;
   const { base, accents } = decompose(char);
-  const plain = { đ: 'd', Đ: 'D' }[base] ?? base;
+  const plain = { đ: 'd', Đ: 'D', '¿': '?', '¡': '!' }[base] ?? base;
   let dots: Dot[] = [];
-  COLUMNS[plain.charCodeAt(0) - 0x20]?.forEach((bits, column) => {
+  const columns = base === 'ß' ? SHARP_S : COLUMNS[plain.charCodeAt(0) - 0x20];
+  columns?.forEach((bits, column) => {
     for (let row = 0; row < 8; row++) if (bits & (1 << row)) dots.push([column, row]);
   });
+  // The signs in front of a Spanish question stand on their heads, and a little lower.
+  if (base === '¿' || base === '¡') dots = dots.map(([column, row]) => [4 - column, 8 - row]);
   if (base === 'đ') dots.push([2, 1], [3, 1], [5, 1]);
   if (base === 'Đ') dots.push([-1, 3], [1, 3], [2, 3]);
   if (accents.includes(ACCENTS.horn)) dots.push([5, 1], [5, 2]);
   if (accents.includes(ACCENTS.dotBelow)) dots.push([2, 8]);
+  if (accents.includes(ACCENTS.cedilla)) dots.push([2, 7], [3, 7], [2, 8]);
   const above = accents.flatMap((accent) => (ABOVE[accent] ? [ABOVE[accent]] : []));
   if (above.length > 0 && base === 'i') dots = dots.filter(([, row]) => row > 1);
   // Small letters leave two rows free above them.
@@ -75,6 +82,32 @@ export function textRise(text: string): number {
   return Math.max(0, ...letters(text).flatMap((char) => dotsOf(char).map(([, row]) => -row)));
 }
 
+/**
+ * Where a column of a text goes that starts at `x`. The whole picture may be drawn in a mirror, and
+ * then text has to be mirrored once more to be readable.
+ */
+function columnsIn(ctx: CanvasRenderingContext2D, x: number, width: number): (column: number) => number {
+  const mirrored = ctx.getTransform().a < 0;
+  return (column) => x + (mirrored ? width - 1 - column : column);
+}
+
+/** Draws every `#`, the right way round also in a mirrored picture. */
+export function drawShape(
+  ctx: CanvasRenderingContext2D,
+  rows: readonly string[],
+  x: number,
+  y: number,
+  color: string,
+): void {
+  ctx.fillStyle = color;
+  const at = columnsIn(ctx, x, rows[0]?.length ?? 0);
+  rows.forEach((row, dy) => {
+    [...row].forEach((dot, dx) => {
+      if (dot === '#') ctx.fillRect(at(dx), y + dy, 1, 1);
+    });
+  });
+}
+
 export function drawText(
   ctx: CanvasRenderingContext2D,
   text: string,
@@ -83,9 +116,10 @@ export function drawText(
   color: string,
 ): void {
   ctx.fillStyle = color;
+  const at = columnsIn(ctx, x, textWidth(text));
   letters(text).forEach((char, i) => {
     for (const [column, row] of dotsOf(char)) {
-      ctx.fillRect(x + i * CHAR_ADVANCE + column, y + row, 1, 1);
+      ctx.fillRect(at(i * CHAR_ADVANCE + column), y + row, 1, 1);
     }
   });
 }
@@ -171,14 +205,7 @@ export function drawSmallText(
   y: number,
   color: string,
 ): void {
-  ctx.fillStyle = color;
-  let left = x;
-  for (const rows of smallGlyphs(text)) {
-    rows.forEach((row, dy) => {
-      [...row].forEach((dot, dx) => {
-        if (dot === '#') ctx.fillRect(left + dx, y + dy, 1, 1);
-      });
-    });
-    left += (rows[0]?.length ?? 0) + 1;
-  }
+  const glyphs = smallGlyphs(text);
+  const lines = [0, 1, 2, 3, 4].map((row) => glyphs.map((rows) => rows[row]).join('.'));
+  drawShape(ctx, lines, x, y, color);
 }

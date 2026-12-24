@@ -30,7 +30,7 @@ export function buildOptions({ dev = false } = {}) {
       target: 'chrome130',
       entryPoints: [
         ...['app.ts', 'styles.css', 'index.html'],
-        ...['settings', 'journal'].flatMap((page) => [`${page}.ts`, `${page}.css`, `${page}.html`]),
+        ...['settings', 'guide', 'journal'].flatMap((page) => [`${page}.ts`, `${page}.css`, `${page}.html`]),
       ].map((name) => `src/renderer/${name}`),
       loader: { '.html': 'copy' },
       outdir: 'dist/renderer',

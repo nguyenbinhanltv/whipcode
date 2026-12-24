@@ -1,4 +1,5 @@
 import { MIN_SCENE_WIDTH, SCENE_HEIGHT, type Backdrop } from '../shared/types';
+import type { Scene } from './scene';
 import { INK, box, darken, type Ctx } from './stage';
 
 /** Top of the wall behind the characters. Bubbles and tabs may stick out above it. */
@@ -150,6 +151,27 @@ const beach: Painter = (ctx, x, width, step, dark) => {
   }
 };
 
+/** What the wall has to know about the scene in front of it. */
+type Stage = Pick<
+  Scene,
+  | 'width'
+  | 'margin'
+  | 'headroom'
+  | 'swapped'
+  | 'deskWidth'
+  | 'time'
+  | 'dark'
+  | 'officeCat'
+  | 'powerCut'
+  | 'place'
+>;
+
+/** Some columns of a canvas. */
+export interface Cut {
+  left: number;
+  width: number;
+}
+
 const PAINTERS: Record<Exclude<Backdrop, 'none'>, Painter> = { cafe, servers, beach };
 
 /**
@@ -167,16 +189,17 @@ export class BackdropLayer {
     this.ctx = ctx;
   }
 
-  /** `deskWidth` is how far the desks reach from the right edge. */
-  draw(deskWidth: number, time: number, dark: boolean, cat: boolean, powerCut: boolean): void {
+  draw(scene: Stage): void {
     const { kind, canvas, ctx } = this;
-    const { width } = canvas;
+    const { width, margin, headroom, swapped, deskWidth, time, dark, officeCat: cat, powerCut } = scene;
     const step = kind === 'none' || kind === 'cafe' ? 0 : Math.floor(time * PACE);
-    const key = [kind, width, deskWidth, step, dark, cat, powerCut].join();
+    const key = [kind, canvas.width, width, margin, headroom, swapped, deskWidth, step, dark, cat, powerCut].join();
     if (key === this.shown) return;
     this.shown = key;
-    ctx.clearRect(0, 0, width, SCENE_HEIGHT);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
     if (kind === 'none') return;
+    scene.place(ctx);
     const reach = deskWidth + (cat ? CAT_ROOM : MARGIN);
     // On a narrow screen, the two walls become one.
     const joined = width - reach <= DEV_WALL + MARGIN || width <= MIN_SCENE_WIDTH + MARGIN;
@@ -190,21 +213,23 @@ export class BackdropLayer {
       ctx.clip();
       PAINTERS[kind](ctx, x, wide, step, dark);
       ctx.restore();
-      this.trim(x, wide);
+      this.trim(x, wide, scene);
     }
     if (powerCut) darken(ctx, width, SCENE_HEIGHT);
   }
 
   /** A dark edge around the wall, with its corners cut. */
-  private trim(x: number, width: number): void {
-    const { ctx, canvas } = this;
+  private trim(x: number, width: number, scene: Stage): void {
+    const { ctx } = this;
     const right = x + width;
+    const cutLeft = x > 0 || scene.margin > 0;
+    const cutRight = right < scene.width;
     box(ctx, x, TOP, width, 1, INK);
-    if (x > 0) box(ctx, x, TOP, 1, SCENE_HEIGHT - TOP, INK);
-    if (right < canvas.width) box(ctx, right - 1, TOP, 1, SCENE_HEIGHT - TOP, INK);
+    if (cutLeft) box(ctx, x, TOP, 1, SCENE_HEIGHT - TOP, INK);
+    if (cutRight) box(ctx, right - 1, TOP, 1, SCENE_HEIGHT - TOP, INK);
     for (const [corner, inwards] of [
-      ...(x > 0 ? [[x, 1] as const] : []),
-      ...(right < canvas.width ? [[right - 1, -1] as const] : []),
+      ...(cutLeft ? [[x, 1] as const] : []),
+      ...(cutRight ? [[right - 1, -1] as const] : []),
     ]) {
       ctx.clearRect(corner, TOP, 1, 2);
       ctx.clearRect(corner + inwards, TOP, 1, 1);
@@ -212,10 +237,10 @@ export class BackdropLayer {
     }
   }
 
-  /** What is behind the scene right now, for a picture of it. */
-  get picture(): ImageData | null {
+  /** What is behind a part of the scene right now, for a picture of it. */
+  picture({ left, width }: Cut): ImageData | null {
     if (this.kind === 'none') return null;
-    return this.ctx.getImageData(0, 0, this.canvas.width, this.canvas.height);
+    return this.ctx.getImageData(left, 0, width, this.canvas.height);
   }
 }
 

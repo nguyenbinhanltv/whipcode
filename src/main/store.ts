@@ -41,6 +41,8 @@ export interface StoreData extends Preferences {
   port: number;
   /** Top-left corner of the overlay, or null while it sits at the bottom of the main display. */
   position: { x: number; y: number } | null;
+  /** When GitHub was last asked for a new version, in milliseconds. */
+  updateChecked: number;
 }
 
 const DEFAULTS: StoreData = {
@@ -75,6 +77,10 @@ const DEFAULTS: StoreData = {
   notifyAfter: 5,
   welcomeBack: true,
   desks: MAX_DESKS,
+  swapped: false,
+  close: false,
+  bigText: false,
+  stateSigns: false,
   projects: {},
   journal: true,
   character: 'dev',
@@ -83,7 +89,9 @@ const DEFAULTS: StoreData = {
   clothes: 'blue',
   pack: '',
   usage: false,
+  checkUpdates: false,
   position: null,
+  updateChecked: 0,
 };
 
 export function isValidPort(value: unknown): value is number {
@@ -178,6 +186,10 @@ function parse(raw: unknown): StoreData {
     welcomeBack: flag('welcomeBack'),
     projects: parseRules(data['projects']),
     desks: within(data['desks'], 1, MAX_DESKS, DEFAULTS.desks),
+    swapped: flag('swapped'),
+    close: flag('close'),
+    bigText: flag('bigText'),
+    stateSigns: flag('stateSigns'),
     journal: flag('journal'),
     character: oneOf(CHARACTERS, data['character'], DEFAULTS.character),
     hair: oneOf(HAIRS, data['hair'], DEFAULTS.hair),
@@ -185,6 +197,8 @@ function parse(raw: unknown): StoreData {
     clothes: oneOf(CLOTHES, data['clothes'], DEFAULTS.clothes),
     pack: typeof data['pack'] === 'string' ? packName(data['pack']) : DEFAULTS.pack,
     usage: flag('usage'),
+    checkUpdates: flag('checkUpdates'),
+    updateChecked: within(data['updateChecked'], 0, Number.MAX_SAFE_INTEGER, 0),
     position:
       position && Number.isFinite(position.x) && Number.isFinite(position.y)
         ? { x: Math.round(position.x as number), y: Math.round(position.y as number) }
@@ -195,6 +209,8 @@ function parse(raw: unknown): StoreData {
 /** Small JSON settings file. */
 export class Store {
   private data: StoreData;
+  /** There was no file yet, so this is the first start. */
+  readonly fresh: boolean = false;
 
   constructor(readonly path: string) {
     try {
@@ -202,7 +218,8 @@ export class Store {
     } catch (error) {
       this.data = { ...DEFAULTS };
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-        // First run: write the defaults out so there is a file to edit.
+        // Write the defaults out so there is a file to edit.
+        this.fresh = true;
         this.write();
       } else {
         console.warn(`[store] ignoring unreadable config at ${path}:`, error);
@@ -231,7 +248,7 @@ export class Store {
   accept(changes: unknown): Partial<StoreData> {
     if (typeof changes !== 'object' || changes === null) return {};
     const parsed = parse({ ...this.data, ...changes });
-    const { port: _port, position: _position, ...rest } = parsed;
+    const { port: _port, position: _position, updateChecked: _checked, ...rest } = parsed;
     return Object.fromEntries(Object.entries(rest).filter(([key]) => key in changes));
   }
 

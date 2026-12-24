@@ -1,7 +1,8 @@
 import type { Worker } from '../shared/types';
-import { drawSmallText, drawText, smallTextWidth, textRise, textWidth } from './font';
+import { drawShape, drawSmallText, drawText, smallTextWidth, textRise, textWidth } from './font';
 import { BOT_COLORS } from './bot-art';
 import { INK, box, type Ctx } from './stage';
+import { STATE_SIGNS, type StateSign } from './state-signs';
 
 export interface Rect {
   x: number;
@@ -12,6 +13,8 @@ export interface Rect {
 
 export interface Bubble {
   text: string;
+  /** In front of the text, if you want one. */
+  sign: StateSign | null;
   /** On a tab sticking out of the bubble. */
   project: string | null;
   /** The worktree, on a tab of its own. */
@@ -27,6 +30,9 @@ export interface Bubble {
   tabRoom: number;
 }
 
+/** The room for a sign in front of the text. */
+const SIGN_WIDTH = 10;
+
 /** A name with fewer letters than this says nothing, so its tab is wider than it should be. */
 const MIN_LETTERS = 5;
 
@@ -34,17 +40,17 @@ const MIN_LETTERS = 5;
 const levelColor = (percent: number): string =>
   percent >= 80 ? '#e02b3c' : percent >= 60 ? '#c07a1a' : '#5a6078';
 
-/** A speech bubble with its tail at `tail`, no further right than `right`. Returns its outline. */
+/** A speech bubble whose tail ends above row 0, no further right than `right`. Returns its outline. */
 export function drawBubble(
   ctx: Ctx,
-  { text, project, branch, machine, agent, color, context, tabRoom }: Bubble,
+  { text, sign, project, branch, machine, agent, color, context, tabRoom }: Bubble,
   tail: number,
   right: number,
   time: number,
 ): Rect {
-  const width = textWidth(text) + 8;
+  const width = textWidth(text) + 8 + (sign ? SIGN_WIDTH : 0);
   const x = Math.min(right - width, Math.round(tail + 2 - width / 2));
-  const y = 23 + (Math.floor(time * 2) % 2);
+  const y = -16 + (Math.floor(time * 2) % 2);
   // Accents on top of each other need more room.
   const rise = Math.max(0, textRise(text) - 1);
   box(ctx, x, y - 1 - rise, width, 14 + rise, INK);
@@ -60,7 +66,13 @@ export function drawBubble(
   const [, stem = text, dots = '', rest = ''] = /^(.*?)(\.+)( [\d:]+)?$/.exec(text) ?? [];
   const shown = dots ? 1 + (Math.floor(time * 3) % dots.length) : 0;
   const line = (stem + '.'.repeat(shown)).padEnd(stem.length + dots.length) + rest;
-  drawText(ctx, line, x + 4, y + 2, INK);
+  // In a mirrored picture, the first thing to read is at the other end.
+  const mirrored = ctx.getTransform().a < 0;
+  if (sign) {
+    const { rows, color: shade } = STATE_SIGNS[sign];
+    drawShape(ctx, rows, mirrored ? x + width - 11 : x + 4, y + 2, shade);
+  }
+  drawText(ctx, line, sign && !mirrored ? x + 4 + SIGN_WIDTH : x + 4, y + 2, INK);
 
   const tab = (title: string, shade: string) => ({
     title,
@@ -78,9 +90,10 @@ export function drawBubble(
   };
   if (machine) names.unshift(cut(machine, '#2f3547'));
   if (branch) names.push(cut(branch, '#5a6078'));
-  const tabs = [...names, ...levels];
+  const tabs = mirrored ? [...levels, ...names.reverse()] : [...names, ...levels];
   const top = y - 9 - rise;
-  let left = Math.min(x + 2, right - tabs.reduce((sum, { width }) => sum + width + 2, 0));
+  const room = tabs.reduce((sum, { width: wide }) => sum + wide + 1, 1);
+  let left = Math.min(mirrored ? Math.max(x + 2, x + width - 2 - room) : x + 2, right - room);
   for (const { title, shade, width: wide } of tabs) {
     box(ctx, left, top, wide + 2, 9, INK);
     box(ctx, left + 1, top + 1, wide, 8, shade);

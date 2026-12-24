@@ -1,9 +1,11 @@
 import { join } from 'node:path';
 import { BrowserWindow, screen, type Display, type Point, type Rectangle } from 'electron';
-import { SCENE_HEIGHT, SCENE_SCALES } from '../shared/types';
+import { BIG_TEXT_ROOM, IPC, SCENE_HEIGHT, SCENE_SCALES, type DisplayChoice } from '../shared/types';
 import type { Store } from './store';
 
 const MARGIN = 12;
+/** How often to look where the mouse is on a system that does not say. */
+const FOLLOW_MS = 50;
 
 /**
  * The transparent overlay window, plus everything about where it sits on screen. It is a strip
@@ -13,11 +15,12 @@ export class OverlayWindow {
   readonly win: BrowserWindow;
   /** How far below the window's top the cursor holds the drag handle. */
   private grab: number | null = null;
+  private interactive = false;
 
   constructor(
     private readonly store: Store,
-    /** Called after every show or hide. Electron's own events do not always fire for panels. */
-    private readonly onVisibilityChange: () => void,
+    /** Called after every show or hide, and when displays come and go. */
+    private readonly onChange: () => void,
   ) {
     const mac = process.platform === 'darwin';
     this.win = new BrowserWindow({
@@ -55,7 +58,10 @@ export class OverlayWindow {
     this.win.webContents.on('will-navigate', (event) => event.preventDefault());
     this.win.once('ready-to-show', () => this.show());
 
-    const reflow = (): void => this.win.setBounds(this.homeBounds());
+    const reflow = (): void => {
+      this.win.setBounds(this.homeBounds());
+      this.onChange();
+    };
     screen.on('display-removed', reflow);
     screen.on('display-added', reflow);
     screen.on('display-metrics-changed', reflow);
@@ -64,6 +70,9 @@ export class OverlayWindow {
       screen.off('display-added', reflow);
       screen.off('display-metrics-changed', reflow);
     });
+
+    // Linux forwards no mouse moves to a window that lets clicks through.
+    if (process.platform === 'linux') this.followMouse();
 
     void this.win.loadFile(join(__dirname, '../renderer/index.html'));
   }
@@ -76,19 +85,36 @@ export class OverlayWindow {
     this.win.showInactive();
     // Windows can drop the topmost flag while a window is hidden.
     this.applyAlwaysOnTop();
-    this.onVisibilityChange();
+    // Electron's own events do not always fire for panels.
+    this.onChange();
   }
 
   hide(): void {
     this.setInteractive(false);
     this.win.hide();
-    this.onVisibilityChange();
+    this.onChange();
   }
 
   /** false lets clicks fall through; mouse moves are still forwarded for hit testing. */
   setInteractive(interactive: boolean): void {
+    this.interactive = interactive;
     if (interactive) this.win.setIgnoreMouseEvents(false);
     else this.win.setIgnoreMouseEvents(true, { forward: true });
+  }
+
+  /** Tells the page where the mouse is, for as long as the system does not. */
+  private followMouse(): void {
+    let before = '';
+    const timer = setInterval(() => {
+      if (!this.visible || this.interactive) return;
+      const { x, y } = screen.getCursorScreenPoint();
+      const bounds = this.win.getBounds();
+      const place = contains(bounds, { x, y }) ? [x - bounds.x, y - bounds.y] : [-1, -1];
+      if (place.join() === before) return;
+      before = place.join();
+      this.win.webContents.send(IPC.mouse, place);
+    }, FOLLOW_MS);
+    this.win.on('closed', () => clearInterval(timer));
   }
 
   applyAlwaysOnTop(): void {
@@ -98,7 +124,7 @@ export class OverlayWindow {
 
   /** On every desktop, and over full-screen apps unless the user would rather not. */
   applySpaces(): void {
-    if (process.platform !== 'darwin') return;
+    if (process.platform === 'win32') return;
     this.win.setVisibleOnAllWorkspaces(true, {
       visibleOnFullScreen: !this.store.get('hideOverFullScreen'),
       skipTransformProcessType: true,
@@ -120,12 +146,35 @@ export class OverlayWindow {
   }
 
   private get height(): number {
-    return SCENE_HEIGHT * SCENE_SCALES[this.store.get('size')];
+    const rows = SCENE_HEIGHT + (this.store.get('bigText') ? BIG_TEXT_ROOM : 0);
+    return rows * SCENE_SCALES[this.store.get('size')];
   }
 
   resetPosition(): void {
     this.store.set('position', null);
     this.win.setBounds(this.homeBounds());
+  }
+
+  /** Every screen there is, by the name the system has for it. */
+  get displays(): DisplayChoice[] {
+    // While the app quits, the menu is still refreshed.
+    if (this.win.isDestroyed()) return [];
+    const here = screen.getDisplayMatching(this.win.getBounds()).id;
+    return screen.getAllDisplays().map(({ id, label }, i) => ({
+      id,
+      name: label ? `${i + 1}: ${label}` : String(i + 1),
+      current: id === here,
+    }));
+  }
+
+  /** To the bottom of another display. */
+  moveTo(id: number): void {
+    const display = screen.getAllDisplays().find((one) => one.id === id);
+    if (!display) return;
+    if (id === screen.getPrimaryDisplay().id) return this.resetPosition();
+    this.win.setBounds(this.bottomOf(display));
+    const { x, y } = this.win.getBounds();
+    this.store.set('position', { x, y });
   }
 
   dragStart(): void {
@@ -154,9 +203,12 @@ export class OverlayWindow {
     const saved = this.store.get('position');
     const display = saved && screen.getAllDisplays().find(({ bounds }) => contains(bounds, saved));
     if (saved && display) return stripOn(display, saved.y, this.height);
-    const primary = screen.getPrimaryDisplay();
-    const { y, height } = primary.workArea;
-    return stripOn(primary, y + height - this.height - MARGIN, this.height);
+    return this.bottomOf(screen.getPrimaryDisplay());
+  }
+
+  private bottomOf(display: Display): Rectangle {
+    const { y, height } = display.workArea;
+    return stripOn(display, y + height - this.height - MARGIN, this.height);
   }
 }
 

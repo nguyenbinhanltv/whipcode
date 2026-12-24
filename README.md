@@ -17,7 +17,7 @@ is waiting for you.
 
 ## Install it
 
-**Mac with Apple silicon, with [Homebrew](https://brew.sh):**
+**Mac, with [Homebrew](https://brew.sh):**
 
 ```bash
 brew tap nguyenbinhanltv/whipcode https://github.com/nguyenbinhanltv/whipcode
@@ -32,7 +32,14 @@ brew install --cask claude-whipper
 ```
 
 **Or** download the installer from the [latest release](https://github.com/nguyenbinhanltv/whipcode/releases/latest):
-the `.dmg` for a Mac with Apple silicon, the `.exe` for Windows.
+
+| System                  | File                                                                     |
+| ----------------------- | ------------------------------------------------------------------------ |
+| Mac with Apple silicon  | `mac-arm64.dmg`                                                          |
+| Mac with an Intel chip  | `mac-x64.dmg`                                                            |
+| Windows                 | `win-x64.exe`                                                            |
+| Debian, Ubuntu          | `linux-amd64.deb`                                                        |
+| Other Linux             | `linux-x86_64.AppImage`. Make it executable, then run it with `--ozone-platform=x11` |
 
 The app is not signed with a paid developer certificate, so the system stops the first launch:
 
@@ -40,13 +47,20 @@ The app is not signed with a paid developer certificate, so the system stops the
   Privacy & Security** and choose **Open Anyway**.
 - **Windows:** choose **More info > Run anyway**.
 
+A short guide opens on the first start. **Show the Guide...** in the menu brings it back.
+
+**Linux is new, and nobody has used it on a real desktop yet.** GitHub installs the `.deb` on Ubuntu for every release and
+checks that the app starts and hears hooks. The overlay needs X11, or XWayland on a Wayland desktop. On Wayland the
+characters may not notice the mouse over other windows; the menu does everything they do. Opacity, hiding from screen
+recordings, **Open at Login** and bringing an app to the front do not work on Linux.
+
 Then pick **Connect Agents** in the menu bar or system tray, and turn on **Open at Login** there if you
 like.
 
 ## Run it from source
 
 You need [Node.js](https://nodejs.org) 22.12 or newer and [pnpm](https://pnpm.io/installation).
-The commands are the same on macOS and Windows (PowerShell, cmd or Git Bash):
+The commands are the same on macOS, Linux and Windows (PowerShell, cmd or Git Bash):
 
 ```bash
 pnpm install
@@ -63,13 +77,13 @@ app whenever you change a file.
 | `pnpm start`     | Launch the production build                                           |
 | `pnpm test`      | Run the unit tests                                                    |
 | `pnpm smoke`     | Launch the build with a throwaway profile and check that it works     |
-| `pnpm dist`      | Build an installer into `release/` (`.dmg` on macOS, `.exe` on Windows) |
+| `pnpm dist`      | Build an installer into `release/` (`.dmg`, `.exe`, or `.deb` and `.AppImage`) |
 
 Run `pnpm dist` on the system you are building for.
 
 ## Use it
 
-- **Whip:** press `Cmd+Shift+W` (macOS) or `Ctrl+Shift+W` (Windows) anywhere, or click a character.
+- **Whip:** press `Cmd+Shift+W` (macOS) or `Ctrl+Shift+W` (Windows, Linux) anywhere, or click a character.
   The shortcut is global, so other apps do not receive it while claude-whipper is running.
 - **Combo:** keep whipping. The counter resets after 4 seconds; 5 in a row is `OVERCLOCKED!`, 10 call down a bolt of
   lightning, and every 25 bring a very big stamp.
@@ -111,8 +125,14 @@ Run `pnpm dist` on the system you are building for.
 - **An hour of silence:** **Quiet for an Hour** in the menu stops all sounds and notifications.
 - **Projects:** in the settings window, give a project a colour, always keep it at a desk, mute it, or hide it. A hidden
   project is not shown, counted or noted down at all.
-- **Go to the session (macOS):** click the speech bubble or a line in the list of sessions, and the app the
-  session runs in comes to the front. It opens the app, not the exact window or tab.
+- **Go to the session (macOS and Windows):** click the speech bubble or a line in the list of sessions, and the app the
+  session runs in comes to the front. On macOS it opens the app, not the exact window or tab. On Windows it picks the window
+  with the project in its title, if there is one, and cannot pick a tab. It presses no keys.
+- **Where they stand:** in **Look**, put the bots on the left, or let everyone stand close together. With more than one
+  display, choose one there, or drag the handle.
+- **Easier to see:** **Look > Bigger Text** doubles the text in the speech bubbles. **Show States as Shapes** adds a shape to
+  each state, for everyone who cannot tell the colours apart: a play sign for work, a diamond for a question, a tick, a cross,
+  and a pause sign for rest.
 - **New sessions:** **New Claude Session in** in the menu opens an empty session in the folder of a project the app has
   heard of since it started, in the desktop app or in a terminal. Nothing is typed or sent for you.
 - **Something stuck:** when a busy session has not reported in for 5 minutes, the bot takes out a stopwatch
@@ -149,11 +169,13 @@ Run `pnpm dist` on the system you are building for.
   Festival, and pumpkins for Halloween. Tell the settings window your birthday and there is cake. That date stays on
   your computer.
 
-Choose **Settings...** in the menu bar (macOS) or system tray (Windows) to change everything in one window: record
+Choose **Settings...** in the menu bar (macOS) or system tray (Windows, Linux) to change everything in one window: record
 shortcuts, choose a sound for each kind of news, try the weapons, connect agents, and dress the dev. There are four hairstyles, five hair colours and
 five colours of clothes, or let the boss cat hold the whip. To add characters you drew yourself, drop their PNG files
-on that window. [`assets/README.md`](assets/README.md) explains how to draw them. The app speaks English and Vietnamese (tiếng Việt), also in the
-speech bubbles, and follows your system until you choose one.
+on that window. [`assets/README.md`](assets/README.md) explains how to draw them. The app speaks English,
+Vietnamese (tiếng Việt), Spanish (español), French (français), German (Deutsch) and Brazilian Portuguese (português), also in
+the speech bubbles, and follows your system until you choose one. Native speakers have not
+checked the last four yet, so [corrections](CONTRIBUTING.md#add-or-change-a-text) are welcome.
 
 The menu itself has the most used settings:
 
@@ -161,7 +183,7 @@ The menu itself has the most used settings:
 | --------------- | ---------------------------------------------------------------------------------- |
 | Weapon          | See above                                                                          |
 | Sound           | Volume, beep voices, typing sound and music (both off by default), quiet hours     |
-| Look            | Size, opacity, number of desks, background, office cat, always on top, fewer flashes, full-screen apps, screen recording, position |
+| Look            | Size, opacity, number of desks, background, office cat, bigger text, shapes, sides, display, always on top, fewer flashes, full-screen apps, screen recording |
 | New Claude Session in | The projects the app has heard of since it started, if Claude Code is installed |
 | Deadline        | A countdown of 10, 25, 45 or 60 minutes. The settings window takes up to 240       |
 | Save the Last Seconds as GIF... | See above                                                          |
@@ -227,7 +249,7 @@ The hooks pass their hook data, which includes commands and file contents, to th
 machine. It reads only the names of the event, the tool, the working folder and the session, the ids of the session and its
 tasks, the permission mode, how many commands run in the background, how long a tool ran, and status flags. If you turn on context and limits, it also reads those percentages and when they reset, how long the prompt cache stays warm, and the number of the pull request and what its reviewers say. For a session over SSH, it reads the name of that computer. The whole path of a folder stays in memory until you quit, for new sessions from the menu. It does not store or log the rest. The journal keeps folder names, tool names and times for 30 days,
 in a file on your computer. The levels keep folder names and a number of turns, also only there, until you forget them. To notice that you are back, the app asks the system how long ago you last touched the keyboard or mouse, never what you
-typed. On macOS the hooks also say which app the session runs
+typed. On macOS and Windows the hooks also say which app the session runs
 in, so that a click can bring it to the front. If the overlay is closed, the hooks do nothing.
 
 The Claude Code and Codex files have been run with Claude Code 2.1.355 and Codex CLI 0.180 on macOS. The
@@ -348,6 +370,7 @@ Homebrew installs `whipper` together with the app. Otherwise, add its folder to 
 
 - macOS: `/Applications/Claude Whipper.app/Contents/Resources/bin`
 - Windows: `%LOCALAPPDATA%\Programs\claude-whipper\resources\bin`
+- Linux, with the `.deb`: `/opt/Claude Whipper/resources/bin`
 
 The overlay hears about the name of the command, the folder and the exit code, never about the arguments. If the overlay is
 closed, the command runs all the same. `whipper say working "Uploading..." --name Backup` reports a single state from a
@@ -427,6 +450,7 @@ Settings live in `config.json`, created on first launch:
 
 - macOS: `~/Library/Application Support/claude-whipper/config.json`
 - Windows: `%APPDATA%\claude-whipper\config.json`
+- Linux: `~/.config/claude-whipper/config.json`
 
 **Settings...** in the menu covers all of it but the port, and has a button that opens the file. Quit the app before
 you save changes to the file, because it writes the file too, then start it again. A value it does not understand counts as the default.
@@ -437,7 +461,7 @@ you save changes to the file, because it writes the file too, then start it agai
 | `hotkey`          | An [Electron accelerator](https://www.electronjs.org/docs/latest/tutorial/keyboard-shortcuts), such as `CommandOrControl+Alt+K`, or `""` for none |
 | `jumpHotkey`      | The same, for the shortcut to the session that has waited longest. `""` by default     |
 | `quietHours`      | `{ "from": "22:00", "to": "07:00" }`, or `null`                                       |
-| `language`        | `en`, `vi`, or `null` to follow the system                                            |
+| `language`        | `en`, `vi`, `es`, `fr`, `de`, `pt`, or `null` to follow the system                    |
 | `opacity`         | 20 to 100                                                                             |
 | `size`            | `small`, `medium` or `large`                                                          |
 | `weapon`          | `whip`, `feather`, `keyboard`, `fish`, `slipper`, `duster` or `fan`                   |
@@ -456,13 +480,14 @@ you save changes to the file, because it writes the file too, then start it agai
 | `projects`        | By name, such as `{ "shop": { "color": "teal", "mark": "pinned" } }`. Colours: `red`, `yellow`, `green`, `teal`, `blue`, `purple`, `pink`. Marks: `pinned`, `muted`, `hidden` |
 | `silenceAfter`    | Minutes without news before the bot takes out its stopwatch, up to 120, or 0 for never |
 | `desks`           | How many sessions may have a desk at once, 1 to 3                                     |
-| `muted`, `voice`, `typing`, `alwaysOnTop`, `hideFromCapture`, `hideOverFullScreen`, `reduceMotion`, `remindQuestions`, `welcomeBack`, `journal`, `usage`, `officeCat`, `music`, `revenge`, `surprises`, `quests` | `true` or `false` |
+| `muted`, `voice`, `typing`, `alwaysOnTop`, `hideFromCapture`, `hideOverFullScreen`, `reduceMotion`, `remindQuestions`, `welcomeBack`, `journal`, `usage`, `officeCat`, `music`, `revenge`, `surprises`, `quests`, `swapped`, `close`, `bigText`, `stateSigns`, `checkUpdates` | `true` or `false` |
 
 After changing the port, pick **Connect Agents** again so that your hooks use the new one. If the port is
 taken, the overlay still runs and the menu says that hooks are off.
 
-The app goes online only when you choose **Check for Updates...**, which asks GitHub for the latest version.
-It does not download or install anything by itself.
+The app goes online only when you choose **Check for Updates...**, or once a week if you turn on **Tell me about new
+versions** in the settings. Either way it asks GitHub for the latest version and sends nothing about you. It does not
+download or install anything by itself.
 
 To use your own characters, see [`assets/README.md`](assets/README.md).
 
@@ -471,7 +496,7 @@ To use your own characters, see [`assets/README.md`](assets/README.md).
 - `src/main/`: window, tray, hotkey, hook server and settings. `agent-hooks.ts` translates each agent's
   hooks, `hook-installer.ts` writes them, `page-window.ts` and `dialogs.ts` talk to you, `packs.ts` keeps your own
   characters, `connections.ts` and `hook-test.ts` check the hooks, `echoes.ts` drops news that came twice, `commands.ts` runs your
-  commands, `folders.ts` starts new sessions,
+  commands, `folders.ts` starts new sessions, `host-apps.ts` brings an app to the front, `update-watch.ts` looks for new versions,
   `session-names.ts` tells sessions apart, `attention.ts` knows who waits and what you missed, `presence.ts` whether you
   are there, `countdown.ts`, `reminders.ts`, `journal.ts`, `quests.ts` and `stats.ts` do what their names say
 - `src/preload/`: the only bridges between the two sides, one for each window
@@ -481,9 +506,9 @@ To use your own characters, see [`assets/README.md`](assets/README.md).
   `gif.ts` (the last seconds), `cat.ts` (the office cat), `play.ts` (games between desks), `finishers.ts` (the end of long combos),
   `surprises.ts`, `backdrops.ts`, `seasons.ts` (outfits), `temper.ts` (strikes), `particles.ts`, `audio.ts` (sounds),
   `music.ts`, `voice.ts` (beep voices), `chatter.ts` (who speaks when), `font.ts`, `app.ts` (startup), `mouse.ts`,
-  `settings*.ts` (the settings window), and `journal.ts`, `charts.ts` and `week-card.ts` (the journal window)
-- `src/shared/`: `types.ts` (types and IPC channel names both sides use), `strings.ts` (every text, with its
-  translation), `projects.ts` (colours and rules), `levels.ts` and `letters.ts` (what the pixel font can draw)
+  `state-signs.ts` (shapes), `settings*.ts` (the settings window), `guide.ts` (the guide for new users), and `journal.ts`, `charts.ts` and `week-card.ts` (the journal window)
+- `src/shared/`: `types.ts` (types and IPC channel names both sides use), `languages/` (every text in every language), `strings.ts`
+  (picks the language), `projects.ts` (colours and rules), `levels.ts` and `letters.ts` (what the pixel font can draw)
 - `bin/`: the `whipper` command
 - `hooks/`, `claude-hooks-snippet.json`, `plugin/` and `.claude-plugin/`: what goes to the agents
 - `Casks/` and `packaging/`: written by `scripts/packages.mjs` after each release

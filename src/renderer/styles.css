@@ -53,7 +53,23 @@ body {
 /* Shown over whichever character the mouse is on. */
 #toolbar.at-dev {
   right: auto;
-  left: 12px;
+  left: calc(12px + var(--margin, 0px));
+}
+
+.swapped #toolbar {
+  right: auto;
+  left: 28px;
+}
+
+.swapped #toolbar.at-dev {
+  right: calc(12px + var(--margin, 0px));
+  left: auto;
+}
+
+.swapped #scene,
+.swapped #backdrop {
+  right: auto;
+  left: 0;
 }
 
 #toolbar.visible {
@@ -161,6 +177,19 @@ body {
   flex: none;
   width: 8px;
   height: 8px;
+  margin-right: 7px;
+}
+
+.big-text #sessions {
+  max-width: 520px;
+  font-size: 17px;
+  line-height: 25px;
+}
+
+#sessions .sign {
+  flex: none;
+  width: 11px;
+  height: 11px;
   margin-right: 7px;
 }
 

@@ -224,6 +224,14 @@ export interface OverlaySettings extends DevStyle {
   silenceAfter: number;
   /** How many sessions may have a desk at the same time. */
   desks: number;
+  /** The bots sit on the left, and you stand on the right. */
+  swapped: boolean;
+  /** You stand next to the desks instead of at the other end of the screen. */
+  close: boolean;
+  /** What the bots say, signs and the list of sessions are twice as big. */
+  bigText: boolean;
+  /** Every state has a shape, not only a colour. */
+  stateSigns: boolean;
   /** By the name of the project. */
   projects: ProjectRules;
   language: Language;
@@ -270,6 +278,15 @@ export interface Preferences extends Omit<OverlaySettings, 'quiet' | 'language' 
   pack: string;
   /** Let Claude Code's status line report context and limits. */
   usage: boolean;
+  /** Ask GitHub for a new version once a week. */
+  checkUpdates: boolean;
+}
+
+/** A screen the overlay can move to. */
+export interface DisplayChoice {
+  id: number;
+  name: string;
+  current: boolean;
 }
 
 /**
@@ -310,6 +327,7 @@ export interface SettingsPayload {
   /** The port, when another program has taken it, so that no hook can reach us. */
   portTaken: number | null;
   packs: string[];
+  displays: DisplayChoice[];
   /** Claude Code already shows a status line that is not ours. */
   statusLineTaken: boolean;
   /** When the countdown ends, in milliseconds, or null while there is none. */
@@ -339,6 +357,8 @@ export interface SettingsApi {
   tryCommand(news: News): Promise<number | null>;
   /** Starts a countdown, or stops it with null. */
   countDown(minutes: number | null): void;
+  /** Moves the overlay to the display with this id. */
+  moveTo(display: number): void;
   /** Returns what is wrong with the files, or null when the pack was added. */
   addPack(name: string, files: PackFile[]): Promise<PackProblem | null>;
   removePack(name: string): void;
@@ -354,6 +374,8 @@ export const MIN_SCENE_WIDTH = 160;
 export const SCENE_HEIGHT = 100;
 export const SCENE_SCALES = { small: 1.5, medium: 2, large: 3 } as const;
 export type Size = keyof typeof SCENE_SCALES;
+/** The scene is this much higher with big text, which needs more room above the heads. */
+export const BIG_TEXT_ROOM = 24;
 
 /** Optional external sprite sheets as data URLs; null means "use the built-in art". */
 export type SpriteSources = Record<'dev' | Worker, string | null>;
@@ -395,6 +417,8 @@ export interface WhipperApi {
   /** The overlay is hidden or shown again. */
   onShown(listener: (shown: boolean) => void): void;
   onUsage(listener: (usage: Usage) => void): void;
+  /** Where the mouse is on the page, from a system that does not tell pages that let clicks through. */
+  onMouse(listener: (x: number, y: number) => void): void;
   /** The PNGs with characters, again after `spriteRevision` has changed. */
   sprites(): Promise<SpriteSources>;
   /** Asks for the last seconds as a GIF. Answer with `saveReplay`. */
@@ -505,6 +529,7 @@ export const IPC = {
   settingsHearSound: 'settings:hear-sound',
   settingsTryCommand: 'settings:try-command',
   settingsCountDown: 'settings:count-down',
+  settingsMoveTo: 'settings:move-to',
   settingsAddPack: 'settings:add-pack',
   settingsRemovePack: 'settings:remove-pack',
   journalLoad: 'journal:load',
@@ -518,6 +543,7 @@ export const IPC = {
   deadline: 'whipper:deadline',
   alarm: 'whipper:alarm',
   shown: 'whipper:shown',
+  mouse: 'whipper:mouse',
   usage: 'whipper:usage',
   captureReplay: 'whipper:capture-replay',
   saveReplay: 'whipper:save-replay',

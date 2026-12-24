@@ -6,7 +6,7 @@ import {
   type ProjectMark,
   type ProjectRule,
 } from '../shared/projects';
-import { say as translate, type Language, type Text } from '../shared/strings';
+import type { Text } from '../shared/strings';
 import {
   AGENTS,
   BACKDROPS,
@@ -18,12 +18,9 @@ import {
   SOUNDS,
   VOLUMES,
   WEAPONS,
-  type Agent,
   type Backdrop,
-  type HookStatus,
   type Hotkey,
   type News,
-  type Preferences,
   type SettingsApi,
   type SettingsPayload,
   type Size,
@@ -34,6 +31,7 @@ import {
 import { drawWeapon } from './props';
 import { characterSection, drawCharacter } from './settings-character';
 import { card, checkbox, el, select } from './settings-kit';
+import { rowsFor } from './settings-rows';
 import { Whip } from './whip';
 
 declare global {
@@ -51,31 +49,14 @@ let recording: Hotkey | null = null;
 /** Replacing the button that has the focus blurs it, which is not you leaving it. */
 let rendering = false;
 
-const say = (text: Text, ...values: (string | number)[]): string =>
-  translate(now.language, text, ...values);
+const { say, row, toggle, agentRow, languageRow, loginRow, timeText } = rowsFor(() => now, api);
 
 const section = (title: Text, ...rows: (HTMLElement | null)[]): HTMLElement =>
   el('section', { id: `section-${title.toLowerCase()}` }, el('h2', {}, say(title)), card(...rows));
 
-const timeText = (time: number): string =>
-  new Date(time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-
 /** Scrolls to a section by its English title in small letters. */
 const show = (name: string): void =>
   document.getElementById(`section-${name}`)?.scrollIntoView({ block: 'start' });
-
-/** A labelled control. The id also keeps the focus where it was when the page is redrawn. */
-function row(id: string, title: Text, control: HTMLElement, note?: Text): HTMLElement {
-  control.id = id;
-  const label = el('label', { htmlFor: id }, say(title));
-  if (note) label.append(el('small', {}, say(note)));
-  return el('div', { className: 'row' }, label, control);
-}
-
-type Flag = { [K in keyof Preferences]: Preferences[K] extends boolean ? K : never }[keyof Preferences];
-
-const toggle = (key: Flag, title: Text, note?: Text): HTMLElement =>
-  row(key, title, checkbox(now.values[key], (on) => api.change({ [key]: on })), note);
 
 // -- Shortcut -------------------------------------------------------------------
 
@@ -241,51 +222,6 @@ const BACKDROP_NAMES: Record<Backdrop, Text> = {
 };
 const VOLUME_NAMES: Record<Volume, Text> = { low: 'Low', medium: 'Medium', high: 'High' };
 
-const HOOK_LABELS: Record<HookStatus, Text> = {
-  missing: 'not installed',
-  off: 'Connect',
-  on: 'Disconnect',
-  outdated: 'Update',
-  broken: 'settings file has an error',
-};
-
-/** What is known about the connection to an agent, and what to do about it. */
-function connectionNote(agent: Agent): HTMLElement {
-  const { heard, disabled, test } = now.hooks[agent];
-  const note = (text: Text, ...values: string[]): HTMLElement => el('small', {}, say(text, ...values));
-  const warning = (text: Text): HTMLElement => el('small', { className: 'warning' }, say(text));
-  if (disabled) return warning('Its settings switch all hooks off: disableAllHooks.');
-  if (test === 'running') return note('Testing...');
-  if (test === 'lost') return warning('The test did not arrive. Something on this computer stops the hooks.');
-  if (test === 'arrived') return note('The test has arrived. Watch the new bot.');
-  if (heard !== null) {
-    const time = timeText(heard);
-    return note('Last news at {0}', time);
-  }
-  return agent === 'codex'
-    ? note('No news yet. Codex skips new hooks until you approve them: run /hooks in Codex.')
-    : note('No news yet. Sessions that were already open may need a restart.');
-}
-
-function agentRow(agent: Agent): HTMLElement {
-  const { name, status, test } = now.hooks[agent];
-  const label = el('div', { className: 'label' }, name);
-  if (status === 'missing' || status === 'broken') {
-    return el('div', { className: 'row' }, label, el('small', {}, say(HOOK_LABELS[status])));
-  }
-  // The plugin for Claude Code reports without any hooks in its settings.
-  if (status === 'on' || now.hooks[agent].heard !== null) label.append(connectionNote(agent));
-  const button = el(
-    'button',
-    { type: 'button', id: `connect-${agent}`, onclick: () => api.connect(agent) },
-    say(HOOK_LABELS[status]),
-  );
-  const busy = test === 'running';
-  const testing = { type: 'button', id: `test-${agent}`, disabled: busy, onclick: () => api.test(agent) } as const;
-  const tests = status === 'on' ? [el('button', testing, say('Test'))] : [];
-  return el('div', { className: 'row' }, label, ...tests, button);
-}
-
 /** Without the port, nothing below can work. */
 function portRow(): HTMLElement | null {
   const { portTaken } = now;
@@ -439,6 +375,15 @@ function silenceRow(): HTMLElement {
   const result = row('silence', 'Remind me after a silence of', input);
   result.append(say('minutes (0 for never)'));
   return result;
+}
+
+/** Only for someone with more than one. */
+function displayRow(): HTMLElement | null {
+  const { displays } = now;
+  if (displays.length < 2) return null;
+  const here = displays.find(({ current }) => current)?.id ?? 0;
+  const list = select(displays.map(({ id, name }) => [id, name] as const), here, (id) => api.moveTo(id));
+  return row('display', 'Display', list);
 }
 
 function opacityRow(): HTMLElement {
@@ -607,22 +552,8 @@ function render(): void {
   form.replaceChildren(
     section(
       'General',
-      row(
-        'language',
-        'Language',
-        select<Language | 'system'>(
-          [
-            ['system', say('Same as the System')],
-            ['en', 'English'],
-            ['vi', 'Tiếng Việt'],
-          ],
-          values.language ?? 'system',
-          (language) => api.change({ language: language === 'system' ? null : language }),
-        ),
-      ),
-      now.openAtLogin === null
-        ? null
-        : row('login', 'Open at Login', checkbox(now.openAtLogin, () => api.act('toggleOpenAtLogin'))),
+      languageRow(),
+      loginRow(),
       shortcutRow('hotkey', 'Shortcut', ''),
       shortcutRow(
         'jumpHotkey',
@@ -672,6 +603,11 @@ function render(): void {
           api.change({ backdrop }),
         ),
       ),
+      displayRow(),
+      toggle('swapped', 'Bots on the Left'),
+      toggle('close', 'Stand Close Together'),
+      toggle('bigText', 'Bigger Text'),
+      toggle('stateSigns', 'Show States as Shapes', 'For everyone who cannot tell the colours apart.'),
       toggle('officeCat', 'Office Cat', 'Click the cat to stroke it.'),
       birthdayRow(),
       toggle('alwaysOnTop', 'Always on Top'),
@@ -725,6 +661,10 @@ function render(): void {
     section(
       'Journal',
       toggle('journal', 'Keep a journal of time per project', 'It stays on this computer.'),
+    ),
+    section(
+      'Updates',
+      toggle('checkUpdates', 'Tell me about new versions', 'Asks GitHub once a week. Nothing about you is sent.'),
     ),
     el(
       'footer',

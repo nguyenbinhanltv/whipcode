@@ -8,6 +8,8 @@ const MAX_FOLDERS = 10;
 /** The bundle id of the Claude app, which has links of its own. */
 const CLAUDE_APP = 'com.anthropic.claudefordesktop';
 
+const inClaudeApp = (hostApp = ''): boolean => hostApp === CLAUDE_APP || hostApp.includes('|claude-desktop|');
+
 const LINKS = {
   app: { scheme: 'claude://', url: (folder: string) => `claude://code/new?folder=${folder}` },
   terminal: { scheme: 'claude-cli://', url: (folder: string) => `claude-cli://open?cwd=${folder}` },
@@ -44,7 +46,7 @@ export class Folders {
     // A folder on another computer is none of ours.
     if (!project || !folder || machine) return;
     this.known.delete(project);
-    this.known.set(project, { folder, place: hostApp === CLAUDE_APP ? 'app' : 'terminal' });
+    this.known.set(project, { folder, place: inClaudeApp(hostApp) ? 'app' : 'terminal' });
     const oldest = this.known.keys().next().value;
     if (this.known.size > MAX_FOLDERS && oldest !== undefined) this.known.delete(oldest);
   }

@@ -655,7 +655,10 @@ export function drawProgress(ctx: Ctx, { done, total }: TaskCount, color: string
   box(ctx, x + 3, y + 11, full + 2, 4, INK);
   box(ctx, x + 4, y + 12, full, 2, '#d8dcea');
   const finished = done >= total;
-  box(ctx, x + 4, y + 12, Math.round((full * Math.min(done, total)) / total), 2, finished ? '#3fae6a' : color);
+  const filled = Math.round((full * Math.min(done, total)) / total);
+  // It fills from the left, also in a mirrored picture.
+  const start = ctx.getTransform().a < 0 ? x + 4 + full - filled : x + 4;
+  box(ctx, start, y + 12, filled, 2, finished ? '#3fae6a' : color);
 }
 
 const HELPER: Bitmap = [

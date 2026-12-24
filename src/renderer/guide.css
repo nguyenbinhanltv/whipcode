@@ -1,0 +1,80 @@
+body {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+#stage {
+  flex: none;
+  width: 520px;
+  margin: 14px auto 0;
+  image-rendering: pixelated;
+}
+
+main {
+  flex: 1;
+  width: 100%;
+  overflow-y: auto;
+  padding-top: 8px;
+}
+
+h1 {
+  margin: 0 0 8px;
+  font-size: 19px;
+}
+
+main > p {
+  padding-bottom: 12px;
+  color: inherit;
+  font-size: 14px;
+}
+
+.card + p {
+  padding-top: 12px;
+}
+
+.legend svg {
+  flex: none;
+  width: 21px;
+  height: 21px;
+  fill: currentColor;
+  shape-rendering: crispEdges;
+}
+
+.legend .row {
+  min-height: 36px;
+  padding-block: 3px;
+}
+
+/* The colours of the shapes are made for a white bubble. */
+.legend .sign {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 30px;
+  border-radius: 6px;
+  background: #ffffff;
+}
+
+nav {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--line);
+}
+
+nav span {
+  flex: 1;
+  color: var(--quiet);
+}
+
+nav button {
+  min-width: 92px;
+}
+
+nav .main {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--card);
+}

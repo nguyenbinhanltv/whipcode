@@ -1,4 +1,5 @@
 import {
+  BIG_TEXT_ROOM,
   MIN_SCENE_WIDTH,
   SCENE_HEIGHT,
   type Banner,
@@ -28,6 +29,7 @@ import { RACK, drawNote, drawRack } from './props';
 import type { Outfit } from './seasons';
 import { BOT_COLORS } from './bot-art';
 import { BOT_X, DEV_POS, GROUND, INK, STRIKE, box, drawShadow, type Ctx } from './stage';
+import { signOf, type StateSign } from './state-signs';
 import { Surprises } from './surprises';
 import { clockTime } from './time';
 import { Whip, drawFlashArc } from './whip';
@@ -67,8 +69,14 @@ const PLUMES = ['#b5452c', '#eda04a', '#7a2620'];
 
 /** How far each desk stands from the right-most one. The rack fits between the first two. */
 const DESK_OFFSETS = [0, -140, -256] as const;
+/** The same for bubbles that are twice as wide. */
+const BIG_DESK_OFFSETS = [0, -280, -512] as const;
 /** The least room the whip needs between the dev and the nearest desk. */
 const AISLE = 60;
+/** The room between the dev and the desks when they stand close. */
+const CLOSE_AISLE = 34;
+/** How fast the dev walks over when a desk comes or goes, in art pixels per second. */
+const WALK = 260;
 /** How far the dev and the whip on the floor reach from the left edge. */
 const DEV_ROOM = 96;
 
@@ -87,6 +95,7 @@ export interface SessionRow {
   color: string;
   name: string;
   text: string;
+  sign: StateSign;
   canOpen: boolean;
   mark: Mark | null;
 }
@@ -126,8 +135,9 @@ export class Scene implements Room {
   private readonly finale: FinalBlow;
   private readonly trouble: Surprises;
 
-  /** Art pixels between the dev and the right-most desk beyond the minimum width. */
+  /** Art pixels between the dev and the right-most desk beyond the minimum width, now and at most. */
   private gap = 0;
+  private maxGap = 0;
   private maxDesks = 1;
   private hitstop = 0;
   private shake = 0;
@@ -170,6 +180,10 @@ export class Scene implements Room {
   surprises = true;
   lines: Lines = { shout: [], answer: [], done: [] };
   projects: ProjectRules = {};
+  stateSigns = false;
+  private isBig = false;
+  private isClose = false;
+  private isSwapped = false;
 
   constructor(
     public sheets: Sheets,
@@ -207,11 +221,96 @@ export class Scene implements Room {
     this.seatEveryone();
   }
 
+  /** `width` is that of the whole canvas, in art pixels. */
   resize(width: number): void {
-    this.gap = Math.max(0, width - MIN_SCENE_WIDTH);
-    this.whipping.gap = this.comeback.gap = this.gap;
-    this.sfx.spread = this.whipping.distance;
+    this.maxGap = Math.max(0, width - MIN_SCENE_WIDTH);
     this.arrange();
+    this.stand(this.wantedGap);
+  }
+
+  /** The dev stands this far from the desks. */
+  private stand(gap: number): void {
+    this.gap = gap;
+    this.whipping.gap = this.comeback.gap = gap;
+    this.sfx.spread = this.whipping.distance * (this.isSwapped ? -1 : 1);
+  }
+
+  private get wantedGap(): number {
+    if (!this.isClose) return this.maxGap;
+    const needed = DEV_ROOM + CLOSE_AISLE + this.deskWidth - MIN_SCENE_WIDTH;
+    return Math.max(0, Math.min(this.maxGap, needed));
+  }
+
+  /** While they stand close, the dev makes room for a new desk, and comes back when it is gone. */
+  private walk(dt: number): void {
+    const way = this.wantedGap - this.gap;
+    if (way === 0 || this.whipping.moving || this.comeback.moving || this.pulled > 0) return;
+    const step = this.calm ? Infinity : Math.max(1, Math.round(WALK * dt));
+    this.stand(this.gap + Math.sign(way) * Math.min(Math.abs(way), step));
+  }
+
+  /** The two stand next to each other. */
+  set close(close: boolean) {
+    if (close === this.isClose) return;
+    this.isClose = close;
+    this.stand(this.wantedGap);
+  }
+
+  /** Everybody has changed places, as in a mirror. */
+  get swapped(): boolean {
+    return this.isSwapped;
+  }
+
+  set swapped(swapped: boolean) {
+    this.isSwapped = swapped;
+    this.stand(this.gap);
+  }
+
+  get bigText(): boolean {
+    return this.isBig;
+  }
+
+  set bigText(big: boolean) {
+    if (big === this.isBig) return;
+    this.isBig = big;
+    this.desks.forEach((desk, i) => {
+      desk.offset = (big ? BIG_DESK_OFFSETS : DESK_OFFSETS)[i] ?? 0;
+    });
+    this.arrange();
+    this.stand(this.wantedGap);
+  }
+
+  /** From the dev's edge of the scene to the bots'. The canvas may be wider. */
+  get width(): number {
+    return MIN_SCENE_WIDTH + this.gap;
+  }
+
+  /** The rows above the usual ones. */
+  get headroom(): number {
+    return this.isBig ? BIG_TEXT_ROOM : 0;
+  }
+
+  /** The empty columns between the edge of the canvas and the dev. */
+  get margin(): number {
+    return this.maxGap - this.gap;
+  }
+
+  /** The columns of the canvas that belong to the scene. */
+  get cut(): { left: number; width: number } {
+    return { left: this.isSwapped ? 0 : this.margin, width: this.width };
+  }
+
+  /** From a pixel of the canvas to a place in the scene. */
+  locate(column: number, row: number): { x: number; y: number } {
+    const fromDevSide = this.isSwapped ? MIN_SCENE_WIDTH + this.maxGap - 1 - column : column;
+    return { x: fromDevSide - this.margin, y: row - this.headroom };
+  }
+
+  /** Makes a canvas take places in the scene. */
+  place(ctx: Ctx): void {
+    const { margin, headroom } = this;
+    if (this.isSwapped) ctx.setTransform(-1, 0, 0, 1, MIN_SCENE_WIDTH + this.maxGap - margin, headroom);
+    else ctx.setTransform(1, 0, 0, 1, margin, headroom);
   }
 
   /** The most sessions to show at a desk of their own, as far as the screen has room. */
@@ -221,7 +320,7 @@ export class Scene implements Room {
   }
 
   private arrange(): void {
-    const fitting = DESK_OFFSETS.filter((offset) => offset === 0 || this.gap + offset >= AISLE);
+    const fitting = this.desks.filter(({ offset }) => offset === 0 || this.maxGap + offset >= AISLE);
     this.board.resize(Math.min(this.maxDesks, fitting.length));
     this.seatEveryone();
   }
@@ -251,7 +350,8 @@ export class Scene implements Room {
     const title = project ?? name ?? agent;
     const color = this.colorOf(status.project) ?? BOT_COLORS[agent].light;
     const place = [branch, machine].filter(Boolean).join(', ');
-    return { agent, session, color, canOpen, mark, name: place ? `${title} (${place})` : title, text };
+    const sign = signOf(status);
+    return { agent, session, color, sign, canOpen, mark, name: place ? `${title} (${place})` : title, text };
   }
 
   mark({ agent, session }: Pick<SessionRow, 'agent' | 'session'>, mark: Mark | null): void {
@@ -276,7 +376,7 @@ export class Scene implements Room {
   }
 
   get frameRate(): number {
-    if (this.whipping.moving || this.comeback.moving) return 60;
+    if (this.whipping.moving || this.comeback.moving || this.gap !== this.wantedGap) return 60;
     if (this.shake > 0 || this.hitstop > 0 || this.hurt > 0 || this.finale.active) return 60;
     const { banner, mugLeft, particles, play } = this;
     const dancing = this.sinceWhip < COMBO_RESET && this.sfx.offBeat !== null;
@@ -538,6 +638,7 @@ export class Scene implements Room {
     this.hurt = Math.max(0, this.hurt - dt);
     this.board.update();
     this.seatEveryone();
+    this.walk(dt);
     this.chatter.update();
     this.whipping.update(dt);
     this.avenge();
@@ -640,7 +741,8 @@ export class Scene implements Room {
 
   draw(ctx: Ctx): void {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, MIN_SCENE_WIDTH + this.gap, SCENE_HEIGHT);
+    ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+    this.place(ctx);
     if (this.shake > 0 && this.hitstop <= 0) {
       const power = Math.ceil((this.shake / SHAKE) * (this.overclocked ? 4 : 3));
       const jolt = (): number => Math.round((Math.random() * 2 - 1) * power);
@@ -658,6 +760,7 @@ export class Scene implements Room {
     if (whipping.behindDev) swing();
     this.drawDev(ctx);
     if (this.deadline !== null) this.drawCountdown(ctx, this.deadline);
+    else if (this.isSwapped && this.sheets.band) this.drawOnBand(ctx, 'DEADLINE', '#ffffff');
     // The lash passes behind the desks on its way, and wraps around the one it is meant for.
     const target = this.desks.indexOf(whipping.target);
     onBotSide(() => {
@@ -676,7 +779,7 @@ export class Scene implements Room {
       if (this.officeCat) this.cat.draw(ctx);
       if (this.comeback.moving && !this.comeback.behindDev) this.drawComeback(ctx);
     });
-    this.trouble.dim(ctx, MIN_SCENE_WIDTH + this.gap, SCENE_HEIGHT);
+    this.trouble.dim(ctx, this.width, SCENE_HEIGHT);
     onBotSide(() => {
       this.trouble.draw(ctx, this.calm);
       this.finale.draw(ctx, this.calm);
@@ -689,15 +792,20 @@ export class Scene implements Room {
       this.drawBubbles(ctx);
     });
     // The HUD sits near the edge, so the shake would push it out of the window.
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    this.place(ctx);
     if (this.pulled > 0) this.drawForce(ctx);
     this.drawShout(ctx);
     this.drawCombo(ctx);
     this.drawBanner(ctx);
   }
 
+  /** How high the dev is in the air after a hit. */
+  private get hop(): number {
+    return Math.round(Math.sin((this.hurt / HURT) * Math.PI) * 9);
+  }
+
   private drawDev(ctx: Ctx): void {
-    const hop = Math.round(Math.sin((this.hurt / HURT) * Math.PI) * 9);
+    const { hop } = this;
     const flash = this.frozen && this.hurt === HURT && !this.calm ? '#ffffff' : undefined;
     const { x, y } = DEV_POS;
     this.sheets.dev.draw(ctx, this.whipping.devAnimation, this.time, x, y - hop, flash);
@@ -723,14 +831,15 @@ export class Scene implements Room {
     const urgent = left <= 60;
     const lit = this.calm || Math.floor(this.time * 2) % 2 === 0;
     const color = urgent && lit ? '#ffd166' : '#ffffff';
-    if (this.sheets.band) {
-      const { x, y } = bandAt(this.whipping.devAnimation, this.time);
-      const start = DEV_POS.x + x - Math.floor(smallTextWidth(text) / 2);
-      drawSmallText(ctx, text, start, DEV_POS.y + y, color);
-    } else {
-      const start = DEV_POS.x + 27 - Math.floor(textWidth(text) / 2);
-      drawOutlinedText(ctx, text, start, DEV_POS.y - 10, color, INK);
-    }
+    if (this.sheets.band) return this.drawOnBand(ctx, text, color);
+    const start = DEV_POS.x + 27 - Math.floor(textWidth(text) / 2);
+    drawOutlinedText(ctx, text, start, DEV_POS.y - 10 - this.hop, color, INK);
+  }
+
+  private drawOnBand(ctx: Ctx, text: string, color: string): void {
+    const { x, y } = bandAt(this.whipping.devAnimation, this.time);
+    const start = DEV_POS.x + x - Math.floor(smallTextWidth(text) / 2);
+    drawSmallText(ctx, text, start, DEV_POS.y + y - this.hop, color);
   }
 
   private drawBubbles(ctx: Ctx): void {
@@ -741,17 +850,26 @@ export class Scene implements Room {
     const { head, title, left, total } = this.banner;
     if (left <= 0) return;
     // Slides down at first and back up at the end.
-    const y = 40 - Math.round(Math.max(0, 1 - left * 4, 1 - (total - left) * 4) * 60);
-    const x = 98;
-    const width = Math.max(textWidth(title), 66) + 10;
-    ctx.fillStyle = INK;
-    ctx.fillRect(x - 1, y - 1, width + 2, 24);
-    ctx.fillStyle = '#ffd166';
-    ctx.fillRect(x, y, width, 22);
-    ctx.fillStyle = '#fff8f0';
-    ctx.fillRect(x + 1, y + 1, width - 2, 20);
-    drawSmallText(ctx, head, x + 5, y + 3, '#e07a4b');
-    drawText(ctx, title, x + 5, y + 11, INK);
+    const y = -24 - Math.round(Math.max(0, 1 - left * 4, 1 - (total - left) * 4) * 60);
+    const width = Math.max(textWidth(title), 66) + 12;
+    const size = this.isBig ? 2 : 1;
+    ctx.save();
+    ctx.translate(this.signPost(width * size), 63);
+    ctx.scale(size, size);
+    box(ctx, 0, y, width, 24, INK);
+    box(ctx, 1, y + 1, width - 2, 22, '#ffd166');
+    box(ctx, 2, y + 2, width - 4, 20, '#fff8f0');
+    // In a mirrored picture, the text starts at the other end.
+    const at = (wide: number): number => (this.isSwapped ? width - 6 - wide : 6);
+    drawSmallText(ctx, head, at(smallTextWidth(head)), y + 4, '#e07a4b');
+    drawText(ctx, title, at(textWidth(title)), y + 12, INK);
+    ctx.restore();
+  }
+
+  /** Where a sign of this width goes: next to the dev, on whichever side there is room. */
+  private signPost(width: number): number {
+    if (97 + width <= this.width - 2) return 97;
+    return width + 4 <= this.margin ? -width - 4 : Math.max(2, this.width - width - 2);
   }
 
   /** What you shout, in a bubble of the dev's own. */
@@ -759,7 +877,7 @@ export class Scene implements Room {
     const { text, left } = this.shout;
     if (left <= 0 || this.banner.left > 0) return;
     const width = textWidth(text) + 8;
-    const x = Math.max(8, Math.min(DEV_POS.x + 62, MIN_SCENE_WIDTH + this.gap - width - 2));
+    const x = Math.max(8, Math.min(DEV_POS.x + 62, this.width - width - 2));
     const y = 36;
     box(ctx, x, y - 1, width, 14, INK);
     box(ctx, x - 1, y, width + 2, 12, INK);

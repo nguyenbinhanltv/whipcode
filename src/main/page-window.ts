@@ -4,6 +4,8 @@ import { BrowserWindow, app } from 'electron';
 interface Page<T> {
   /** The name of its files, such as `settings` for `settings.html`. */
   name: string;
+  /** The name of its preload, when it uses that of another page. */
+  preload?: string;
   width: number;
   height: number;
   payload(): T;
@@ -29,7 +31,7 @@ export class PageWindow<T> {
       if (section) this.win.webContents.send(this.page.channels.show, section);
       return;
     }
-    const { name, width, height } = this.page;
+    const { name, preload = name, width, height } = this.page;
     this.win = new BrowserWindow({
       width,
       height,
@@ -41,7 +43,7 @@ export class PageWindow<T> {
       title: 'Claude Whipper',
       autoHideMenuBar: true,
       webPreferences: {
-        preload: join(__dirname, `../preload/${name}.js`),
+        preload: join(__dirname, `../preload/${preload}.js`),
         contextIsolation: true,
         sandbox: true,
         nodeIntegration: false,

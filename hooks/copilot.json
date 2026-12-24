@@ -5,7 +5,7 @@
       {
         "type": "command",
         "bash": "curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/copilot/userPromptSubmitted >/dev/null 2>&1 || true",
-        "powershell": "try { Invoke-RestMethod -Method Post -Uri http://127.0.0.1:4789/hook/copilot/userPromptSubmitted -Body ([Console]::In.ReadToEnd()) -TimeoutSec 1 | Out-Null } catch {}; exit 0",
+        "powershell": "try { Invoke-RestMethod -Method Post -Uri http://127.0.0.1:4789/hook/copilot/userPromptSubmitted -Headers @{ 'X-Host-App' = \"$env:TERM_PROGRAM|$env:TERMINAL_EMULATOR||$env:WT_SESSION\" } -Body ([Console]::In.ReadToEnd()) -TimeoutSec 1 | Out-Null } catch {}; exit 0",
         "timeoutSec": 5
       }
     ],
@@ -13,7 +13,7 @@
       {
         "type": "command",
         "bash": "curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/copilot/preToolUse >/dev/null 2>&1 || true",
-        "powershell": "try { Invoke-RestMethod -Method Post -Uri http://127.0.0.1:4789/hook/copilot/preToolUse -Body ([Console]::In.ReadToEnd()) -TimeoutSec 1 | Out-Null } catch {}; exit 0",
+        "powershell": "try { Invoke-RestMethod -Method Post -Uri http://127.0.0.1:4789/hook/copilot/preToolUse -Headers @{ 'X-Host-App' = \"$env:TERM_PROGRAM|$env:TERMINAL_EMULATOR||$env:WT_SESSION\" } -Body ([Console]::In.ReadToEnd()) -TimeoutSec 1 | Out-Null } catch {}; exit 0",
         "timeoutSec": 5
       }
     ],
@@ -21,7 +21,7 @@
       {
         "type": "command",
         "bash": "curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/copilot/postToolUse >/dev/null 2>&1 || true",
-        "powershell": "try { Invoke-RestMethod -Method Post -Uri http://127.0.0.1:4789/hook/copilot/postToolUse -Body ([Console]::In.ReadToEnd()) -TimeoutSec 1 | Out-Null } catch {}; exit 0",
+        "powershell": "try { Invoke-RestMethod -Method Post -Uri http://127.0.0.1:4789/hook/copilot/postToolUse -Headers @{ 'X-Host-App' = \"$env:TERM_PROGRAM|$env:TERMINAL_EMULATOR||$env:WT_SESSION\" } -Body ([Console]::In.ReadToEnd()) -TimeoutSec 1 | Out-Null } catch {}; exit 0",
         "timeoutSec": 5
       }
     ],
@@ -29,7 +29,7 @@
       {
         "type": "command",
         "bash": "curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/copilot/postToolUseFailure >/dev/null 2>&1 || true",
-        "powershell": "try { Invoke-RestMethod -Method Post -Uri http://127.0.0.1:4789/hook/copilot/postToolUseFailure -Body ([Console]::In.ReadToEnd()) -TimeoutSec 1 | Out-Null } catch {}; exit 0",
+        "powershell": "try { Invoke-RestMethod -Method Post -Uri http://127.0.0.1:4789/hook/copilot/postToolUseFailure -Headers @{ 'X-Host-App' = \"$env:TERM_PROGRAM|$env:TERMINAL_EMULATOR||$env:WT_SESSION\" } -Body ([Console]::In.ReadToEnd()) -TimeoutSec 1 | Out-Null } catch {}; exit 0",
         "timeoutSec": 5
       }
     ],
@@ -37,7 +37,7 @@
       {
         "type": "command",
         "bash": "curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/copilot/notification >/dev/null 2>&1 || true",
-        "powershell": "try { Invoke-RestMethod -Method Post -Uri http://127.0.0.1:4789/hook/copilot/notification -Body ([Console]::In.ReadToEnd()) -TimeoutSec 1 | Out-Null } catch {}; exit 0",
+        "powershell": "try { Invoke-RestMethod -Method Post -Uri http://127.0.0.1:4789/hook/copilot/notification -Headers @{ 'X-Host-App' = \"$env:TERM_PROGRAM|$env:TERMINAL_EMULATOR||$env:WT_SESSION\" } -Body ([Console]::In.ReadToEnd()) -TimeoutSec 1 | Out-Null } catch {}; exit 0",
         "timeoutSec": 5
       }
     ],
@@ -45,7 +45,7 @@
       {
         "type": "command",
         "bash": "curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/copilot/preCompact >/dev/null 2>&1 || true",
-        "powershell": "try { Invoke-RestMethod -Method Post -Uri http://127.0.0.1:4789/hook/copilot/preCompact -Body ([Console]::In.ReadToEnd()) -TimeoutSec 1 | Out-Null } catch {}; exit 0",
+        "powershell": "try { Invoke-RestMethod -Method Post -Uri http://127.0.0.1:4789/hook/copilot/preCompact -Headers @{ 'X-Host-App' = \"$env:TERM_PROGRAM|$env:TERMINAL_EMULATOR||$env:WT_SESSION\" } -Body ([Console]::In.ReadToEnd()) -TimeoutSec 1 | Out-Null } catch {}; exit 0",
         "timeoutSec": 5
       }
     ],
@@ -53,7 +53,7 @@
       {
         "type": "command",
         "bash": "curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/copilot/agentStop >/dev/null 2>&1 || true",
-        "powershell": "try { Invoke-RestMethod -Method Post -Uri http://127.0.0.1:4789/hook/copilot/agentStop -Body ([Console]::In.ReadToEnd()) -TimeoutSec 1 | Out-Null } catch {}; exit 0",
+        "powershell": "try { Invoke-RestMethod -Method Post -Uri http://127.0.0.1:4789/hook/copilot/agentStop -Headers @{ 'X-Host-App' = \"$env:TERM_PROGRAM|$env:TERMINAL_EMULATOR||$env:WT_SESSION\" } -Body ([Console]::In.ReadToEnd()) -TimeoutSec 1 | Out-Null } catch {}; exit 0",
         "timeoutSec": 5
       }
     ],
@@ -61,7 +61,7 @@
       {
         "type": "command",
         "bash": "curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/copilot/subagentStop >/dev/null 2>&1 || true",
-        "powershell": "try { Invoke-RestMethod -Method Post -Uri http://127.0.0.1:4789/hook/copilot/subagentStop -Body ([Console]::In.ReadToEnd()) -TimeoutSec 1 | Out-Null } catch {}; exit 0",
+        "powershell": "try { Invoke-RestMethod -Method Post -Uri http://127.0.0.1:4789/hook/copilot/subagentStop -Headers @{ 'X-Host-App' = \"$env:TERM_PROGRAM|$env:TERMINAL_EMULATOR||$env:WT_SESSION\" } -Body ([Console]::In.ReadToEnd()) -TimeoutSec 1 | Out-Null } catch {}; exit 0",
         "timeoutSec": 5
       }
     ],
@@ -69,7 +69,7 @@
       {
         "type": "command",
         "bash": "curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/copilot/errorOccurred >/dev/null 2>&1 || true",
-        "powershell": "try { Invoke-RestMethod -Method Post -Uri http://127.0.0.1:4789/hook/copilot/errorOccurred -Body ([Console]::In.ReadToEnd()) -TimeoutSec 1 | Out-Null } catch {}; exit 0",
+        "powershell": "try { Invoke-RestMethod -Method Post -Uri http://127.0.0.1:4789/hook/copilot/errorOccurred -Headers @{ 'X-Host-App' = \"$env:TERM_PROGRAM|$env:TERMINAL_EMULATOR||$env:WT_SESSION\" } -Body ([Console]::In.ReadToEnd()) -TimeoutSec 1 | Out-Null } catch {}; exit 0",
         "timeoutSec": 5
       }
     ],
@@ -77,7 +77,7 @@
       {
         "type": "command",
         "bash": "curl -s -m 1 -H \"X-Host-App: $__CFBundleIdentifier\" --data-binary @- http://127.0.0.1:4789/hook/copilot/sessionEnd >/dev/null 2>&1 || true",
-        "powershell": "try { Invoke-RestMethod -Method Post -Uri http://127.0.0.1:4789/hook/copilot/sessionEnd -Body ([Console]::In.ReadToEnd()) -TimeoutSec 1 | Out-Null } catch {}; exit 0",
+        "powershell": "try { Invoke-RestMethod -Method Post -Uri http://127.0.0.1:4789/hook/copilot/sessionEnd -Headers @{ 'X-Host-App' = \"$env:TERM_PROGRAM|$env:TERMINAL_EMULATOR||$env:WT_SESSION\" } -Body ([Console]::In.ReadToEnd()) -TimeoutSec 1 | Out-Null } catch {}; exit 0",
         "timeoutSec": 5
       }
     ]

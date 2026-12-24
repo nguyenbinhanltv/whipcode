@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,14 +7,17 @@ import { mock, test } from 'node:test';
 import { Countdown, MAX_COUNTDOWN } from '../src/main/countdown';
 import { isSafeAccelerator } from '../src/shared/accelerator';
 import { isQuiet, parseQuietHours } from '../src/main/quiet-hours';
-import { HostApps } from '../src/main/host-apps';
+import { appFrom, HostApps, showWindow } from '../src/main/host-apps';
 import { Reminders } from '../src/main/reminders';
 import { Stats } from '../src/main/stats';
+import type { Store } from '../src/main/store';
+import { UpdateWatch } from '../src/main/update-watch';
 import { isNewer } from '../src/main/version';
 import { AgentBoard } from '../src/renderer/agents';
 import { OfficeCat } from '../src/renderer/cat';
 import { Gauges } from '../src/renderer/gauges';
 import { isDark, outfitFor } from '../src/renderer/seasons';
+import { signOf, signPath, STATE_SIGNS, type StateSign } from '../src/renderer/state-signs';
 import { Temper } from '../src/renderer/temper';
 import { clockTime } from '../src/renderer/time';
 import { roughTime } from '../src/shared/strings';
@@ -232,7 +236,7 @@ test('a busy session that goes quiet is brought up once, unless a subagent is st
 
 test('only a real bundle id is remembered and opened', () => {
   const opened: string[] = [];
-  const hosts = new HostApps((id) => opened.push(id));
+  const hosts = new HostApps((id) => opened.push(id), 'darwin');
   const at = (session: string) => ({ agent: 'claude', session }) as const;
   hosts.remember(at('a'), 'com.apple.Terminal');
   for (const bad of ['', '-a Calculator', '$__CFBundleIdentifier', '../x', undefined, 7]) {
@@ -242,6 +246,119 @@ test('only a real bundle id is remembered and opened', () => {
   assert.equal(hosts.has(at('b')), false);
   assert.equal(hosts.show(at('b')), false);
   assert.deepEqual(opened, ['com.apple.Terminal']);
+});
+
+test('on Windows, the hooks say which program to look for', () => {
+  const tab = '0f1e2d3c-1111-2222-3333-444455556666';
+  for (const [header, app] of [
+    ['vscode||cli|', 'Code;'],
+    ['vscode||claude-vscode|', 'Code;'],
+    ['||claude-vscode|', 'Code;'],
+    ['||claude-desktop|', 'claude'],
+    ['WezTerm||cli|', 'wezterm-gui'],
+    ['|JetBrains-JediTerm|cli|', 'idea64;'],
+    [`||cli|${tab}`, 'WindowsTerminal'],
+    [`vscode||cli|${tab}`, 'Code;'],
+    ['||cli|', null],
+    ['$TERM_PROGRAM|$TERMINAL_EMULATOR|$CLAUDE_CODE_ENTRYPOINT|$WT_SESSION', null],
+    ['calc.exe|calc.exe|calc.exe|calc.exe', null],
+    ['', null],
+    [undefined, null],
+  ] as const) {
+    const found = appFrom(header, 'claude', 'win32');
+    assert.ok(app === null ? found === null : found?.startsWith(app), `${header}: ${found}`);
+  }
+  assert.equal(appFrom(undefined, 'cursor', 'win32'), 'Cursor');
+  assert.equal(appFrom('com.apple.Terminal', 'claude', 'linux'), null);
+
+  const opened: string[][] = [];
+  const hosts = new HostApps((...what) => opened.push(what), 'win32');
+  hosts.remember({ agent: 'claude', session: 'a', project: 'shop' }, `||cli|${tab}`);
+  assert.equal(hosts.show({ agent: 'claude', session: 'a' }), true);
+  assert.deepEqual(opened, [['WindowsTerminal', 'shop']]);
+});
+
+test('on Windows, the right window comes to the front', { skip: process.platform !== 'win32' }, async () => {
+  const windows = ['whipper one', 'whipper two'].map((title) =>
+    spawn('powershell', [
+      '-NoProfile',
+      '-Command',
+      `Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.Text = '${title}'; [void]$f.ShowDialog()`,
+    ]),
+  );
+  try {
+    const show = (project: string): Promise<string> =>
+      new Promise((resolve) => showWindow('nothing-like-this;powershell', project, (_, title) => resolve(title)));
+    let title = '';
+    for (let i = 0; i < 20 && title !== 'whipper two'; i++) title = await show('Whipper Two');
+    assert.equal(title, 'whipper two');
+    assert.equal(await show('whipper one'), 'whipper one');
+    assert.match(await show("'; exit 7 #"), /^whipper/);
+  } finally {
+    for (const window of windows) window.kill();
+  }
+});
+
+test('asks for a new version once a week, and only if you want that', async () => {
+  const day = 24 * 3_600_000;
+  const values = { checkUpdates: false, updateChecked: 0 };
+  const store = {
+    get: (key: keyof typeof values) => values[key],
+    set: (key: keyof typeof values, value: never) => void (values[key] = value),
+  } as unknown as Pick<Store, 'get' | 'set'>;
+  let asked = 0;
+  let answer: string | null | Error = null;
+  const found: string[] = [];
+  const watch = new UpdateWatch(
+    store,
+    async () => {
+      asked++;
+      if (answer instanceof Error) throw answer;
+      return answer;
+    },
+    (version) => found.push(version),
+  );
+  let now = 100 * day;
+  const after = async (days: number): Promise<number> => {
+    await watch.check((now += days * day));
+    return asked;
+  };
+  assert.equal(await after(0), 0);
+  values.checkUpdates = true;
+  assert.equal(await after(0), 1);
+  assert.equal(await after(6), 1);
+  assert.equal(await after(1), 2);
+  // Without a connection it tries again the next day.
+  const { warn } = console;
+  console.warn = () => undefined;
+  answer = new Error('offline');
+  assert.equal(await after(7), 3);
+  console.warn = warn;
+  assert.equal(await after(0.9), 3);
+  answer = '9.0.0';
+  assert.equal(await after(0.1), 4);
+  // The same version is news only once.
+  assert.equal(await after(7), 5);
+  assert.deepEqual(found, ['9.0.0']);
+  // A clock that was set back a long way does not stop it.
+  assert.equal(await after(-50), 6);
+});
+
+test('every state has a shape of its own', () => {
+  const signs = Object.keys(STATE_SIGNS) as StateSign[];
+  for (const sign of signs) {
+    const { rows } = STATE_SIGNS[sign];
+    assert.ok(rows.length === 7 && rows.every((row) => /^[.#]{7}$/.test(row)), sign);
+  }
+  assert.equal(new Set(signs.map(signPath)).size, signs.length);
+  const states = [
+    signOf({ state: 'working', label: null }),
+    signOf({ state: 'idle', label: 'Allow Bash?' }),
+    signOf({ state: 'done', label: null }),
+    signOf({ state: 'error', label: 'Rate limit' }),
+    signOf({ state: 'idle', label: null }),
+  ];
+  assert.deepEqual(states, ['works', 'asks', 'done', 'failed', 'rests']);
 });
 
 test('a countdown ends once, stays for a minute and is gone', () => {

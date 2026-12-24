@@ -2,6 +2,18 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.13.0] - 2026-12-24
+
+### Added
+
+- A short guide on the first start. **Show the Guide...** in the menu opens it again
+- Spanish, French, German and Brazilian Portuguese
+- Installers for Macs with an Intel chip and, new and hardly tried, for Linux
+- On Windows, a click brings the app of a session to the front. Choose **Connect Agents** once more to update the hooks
+- Put the bots on the left, let everyone stand close together, or choose a display
+- Bigger text in the speech bubbles, and a shape for each state
+- A message when there is a new version, off by default. It asks GitHub once a week
+
 ## [0.12.0] - 2026-12-24
 
 ### Added
@@ -210,6 +222,7 @@ Not published as a release.
 - A local hook server that follows Claude Code, Codex, Grok Build and Antigravity, with one state per session
 - Generated sounds and beep voices
 
+[0.13.0]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.13.0
 [0.12.0]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.12.0
 [0.11.0]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.11.0
 [0.10.0]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.10.0

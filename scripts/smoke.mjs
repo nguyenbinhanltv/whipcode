@@ -1,5 +1,5 @@
 // Starts the built app with a throwaway profile and checks that it really comes up:
-// the hook server answers, every state is accepted, and the renderer logs no errors.
+// the hook server answers, every state is accepted, no errors are logged, and it quits when asked.
 import { spawn } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
@@ -61,9 +61,12 @@ try {
     check('rejects broken JSON', (await post('{')).status === 400);
   }
   check('still running', child.exitCode === null);
+  child.kill();
+  // An error on the way out opens a dialog, and then it never ends. Windows ends it without asking.
+  check('quits', await Promise.race([exited.then(() => true), sleep(60_000).then(() => false)]));
   check('no errors logged', !/startup failed|Uncaught|Refused to|Content Security/i.test(log));
 } finally {
-  child.kill();
+  child.kill('SIGKILL');
   await Promise.race([exited, sleep(3000)]);
   await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }

@@ -7,9 +7,14 @@
             "type": "http",
             "url": "http://127.0.0.1:4789/hook/claude",
             "headers": {
+              "X-Host-App": "$TERM_PROGRAM|$TERMINAL_EMULATOR|$CLAUDE_CODE_ENTRYPOINT|$WT_SESSION",
               "X-Grok-Hook-Event": "$GROK_HOOK_EVENT"
             },
             "allowedEnvVars": [
+              "TERM_PROGRAM",
+              "TERMINAL_EMULATOR",
+              "CLAUDE_CODE_ENTRYPOINT",
+              "WT_SESSION",
               "GROK_HOOK_EVENT"
             ],
             "timeout": 1
@@ -24,9 +29,14 @@
             "type": "http",
             "url": "http://127.0.0.1:4789/hook/claude",
             "headers": {
+              "X-Host-App": "$TERM_PROGRAM|$TERMINAL_EMULATOR|$CLAUDE_CODE_ENTRYPOINT|$WT_SESSION",
               "X-Grok-Hook-Event": "$GROK_HOOK_EVENT"
             },
             "allowedEnvVars": [
+              "TERM_PROGRAM",
+              "TERMINAL_EMULATOR",
+              "CLAUDE_CODE_ENTRYPOINT",
+              "WT_SESSION",
               "GROK_HOOK_EVENT"
             ],
             "timeout": 1
@@ -41,9 +51,14 @@
             "type": "http",
             "url": "http://127.0.0.1:4789/hook/claude",
             "headers": {
+              "X-Host-App": "$TERM_PROGRAM|$TERMINAL_EMULATOR|$CLAUDE_CODE_ENTRYPOINT|$WT_SESSION",
               "X-Grok-Hook-Event": "$GROK_HOOK_EVENT"
             },
             "allowedEnvVars": [
+              "TERM_PROGRAM",
+              "TERMINAL_EMULATOR",
+              "CLAUDE_CODE_ENTRYPOINT",
+              "WT_SESSION",
               "GROK_HOOK_EVENT"
             ],
             "timeout": 1
@@ -58,9 +73,14 @@
             "type": "http",
             "url": "http://127.0.0.1:4789/hook/claude",
             "headers": {
+              "X-Host-App": "$TERM_PROGRAM|$TERMINAL_EMULATOR|$CLAUDE_CODE_ENTRYPOINT|$WT_SESSION",
               "X-Grok-Hook-Event": "$GROK_HOOK_EVENT"
             },
             "allowedEnvVars": [
+              "TERM_PROGRAM",
+              "TERMINAL_EMULATOR",
+              "CLAUDE_CODE_ENTRYPOINT",
+              "WT_SESSION",
               "GROK_HOOK_EVENT"
             ],
             "timeout": 1
@@ -75,9 +95,14 @@
             "type": "http",
             "url": "http://127.0.0.1:4789/hook/claude",
             "headers": {
+              "X-Host-App": "$TERM_PROGRAM|$TERMINAL_EMULATOR|$CLAUDE_CODE_ENTRYPOINT|$WT_SESSION",
               "X-Grok-Hook-Event": "$GROK_HOOK_EVENT"
             },
             "allowedEnvVars": [
+              "TERM_PROGRAM",
+              "TERMINAL_EMULATOR",
+              "CLAUDE_CODE_ENTRYPOINT",
+              "WT_SESSION",
               "GROK_HOOK_EVENT"
             ],
             "timeout": 1
@@ -92,9 +117,14 @@
             "type": "http",
             "url": "http://127.0.0.1:4789/hook/claude",
             "headers": {
+              "X-Host-App": "$TERM_PROGRAM|$TERMINAL_EMULATOR|$CLAUDE_CODE_ENTRYPOINT|$WT_SESSION",
               "X-Grok-Hook-Event": "$GROK_HOOK_EVENT"
             },
             "allowedEnvVars": [
+              "TERM_PROGRAM",
+              "TERMINAL_EMULATOR",
+              "CLAUDE_CODE_ENTRYPOINT",
+              "WT_SESSION",
               "GROK_HOOK_EVENT"
             ],
             "timeout": 1
@@ -109,9 +139,14 @@
             "type": "http",
             "url": "http://127.0.0.1:4789/hook/claude",
             "headers": {
+              "X-Host-App": "$TERM_PROGRAM|$TERMINAL_EMULATOR|$CLAUDE_CODE_ENTRYPOINT|$WT_SESSION",
               "X-Grok-Hook-Event": "$GROK_HOOK_EVENT"
             },
             "allowedEnvVars": [
+              "TERM_PROGRAM",
+              "TERMINAL_EMULATOR",
+              "CLAUDE_CODE_ENTRYPOINT",
+              "WT_SESSION",
               "GROK_HOOK_EVENT"
             ],
             "timeout": 1
@@ -126,9 +161,14 @@
             "type": "http",
             "url": "http://127.0.0.1:4789/hook/claude",
             "headers": {
+              "X-Host-App": "$TERM_PROGRAM|$TERMINAL_EMULATOR|$CLAUDE_CODE_ENTRYPOINT|$WT_SESSION",
               "X-Grok-Hook-Event": "$GROK_HOOK_EVENT"
             },
             "allowedEnvVars": [
+              "TERM_PROGRAM",
+              "TERMINAL_EMULATOR",
+              "CLAUDE_CODE_ENTRYPOINT",
+              "WT_SESSION",
               "GROK_HOOK_EVENT"
             ],
             "timeout": 1
@@ -143,9 +183,14 @@
             "type": "http",
             "url": "http://127.0.0.1:4789/hook/claude",
             "headers": {
+              "X-Host-App": "$TERM_PROGRAM|$TERMINAL_EMULATOR|$CLAUDE_CODE_ENTRYPOINT|$WT_SESSION",
               "X-Grok-Hook-Event": "$GROK_HOOK_EVENT"
             },
             "allowedEnvVars": [
+              "TERM_PROGRAM",
+              "TERMINAL_EMULATOR",
+              "CLAUDE_CODE_ENTRYPOINT",
+              "WT_SESSION",
               "GROK_HOOK_EVENT"
             ],
             "timeout": 1
@@ -160,9 +205,14 @@
             "type": "http",
             "url": "http://127.0.0.1:4789/hook/claude",
             "headers": {
+              "X-Host-App": "$TERM_PROGRAM|$TERMINAL_EMULATOR|$CLAUDE_CODE_ENTRYPOINT|$WT_SESSION",
               "X-Grok-Hook-Event": "$GROK_HOOK_EVENT"
             },
             "allowedEnvVars": [
+              "TERM_PROGRAM",
+              "TERMINAL_EMULATOR",
+              "CLAUDE_CODE_ENTRYPOINT",
+              "WT_SESSION",
               "GROK_HOOK_EVENT"
             ],
             "timeout": 1
@@ -177,9 +227,14 @@
             "type": "http",
             "url": "http://127.0.0.1:4789/hook/claude",
             "headers": {
+              "X-Host-App": "$TERM_PROGRAM|$TERMINAL_EMULATOR|$CLAUDE_CODE_ENTRYPOINT|$WT_SESSION",
               "X-Grok-Hook-Event": "$GROK_HOOK_EVENT"
             },
             "allowedEnvVars": [
+              "TERM_PROGRAM",
+              "TERMINAL_EMULATOR",
+              "CLAUDE_CODE_ENTRYPOINT",
+              "WT_SESSION",
               "GROK_HOOK_EVENT"
             ],
             "timeout": 1
@@ -194,9 +249,14 @@
             "type": "http",
             "url": "http://127.0.0.1:4789/hook/claude",
             "headers": {
+              "X-Host-App": "$TERM_PROGRAM|$TERMINAL_EMULATOR|$CLAUDE_CODE_ENTRYPOINT|$WT_SESSION",
               "X-Grok-Hook-Event": "$GROK_HOOK_EVENT"
             },
             "allowedEnvVars": [
+              "TERM_PROGRAM",
+              "TERMINAL_EMULATOR",
+              "CLAUDE_CODE_ENTRYPOINT",
+              "WT_SESSION",
               "GROK_HOOK_EVENT"
             ],
             "timeout": 1
@@ -211,9 +271,14 @@
             "type": "http",
             "url": "http://127.0.0.1:4789/hook/claude",
             "headers": {
+              "X-Host-App": "$TERM_PROGRAM|$TERMINAL_EMULATOR|$CLAUDE_CODE_ENTRYPOINT|$WT_SESSION",
               "X-Grok-Hook-Event": "$GROK_HOOK_EVENT"
             },
             "allowedEnvVars": [
+              "TERM_PROGRAM",
+              "TERMINAL_EMULATOR",
+              "CLAUDE_CODE_ENTRYPOINT",
+              "WT_SESSION",
               "GROK_HOOK_EVENT"
             ],
             "timeout": 1
@@ -228,9 +293,14 @@
             "type": "http",
             "url": "http://127.0.0.1:4789/hook/claude",
             "headers": {
+              "X-Host-App": "$TERM_PROGRAM|$TERMINAL_EMULATOR|$CLAUDE_CODE_ENTRYPOINT|$WT_SESSION",
               "X-Grok-Hook-Event": "$GROK_HOOK_EVENT"
             },
             "allowedEnvVars": [
+              "TERM_PROGRAM",
+              "TERMINAL_EMULATOR",
+              "CLAUDE_CODE_ENTRYPOINT",
+              "WT_SESSION",
               "GROK_HOOK_EVENT"
             ],
             "timeout": 1
@@ -245,9 +315,14 @@
             "type": "http",
             "url": "http://127.0.0.1:4789/hook/claude",
             "headers": {
+              "X-Host-App": "$TERM_PROGRAM|$TERMINAL_EMULATOR|$CLAUDE_CODE_ENTRYPOINT|$WT_SESSION",
               "X-Grok-Hook-Event": "$GROK_HOOK_EVENT"
             },
             "allowedEnvVars": [
+              "TERM_PROGRAM",
+              "TERMINAL_EMULATOR",
+              "CLAUDE_CODE_ENTRYPOINT",
+              "WT_SESSION",
               "GROK_HOOK_EVENT"
             ],
             "timeout": 1

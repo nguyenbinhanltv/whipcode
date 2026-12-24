@@ -32,16 +32,20 @@ function sha256(name) {
   return digest.slice('sha256:'.length);
 }
 
-const cask = `cask "claude-whipper" do
-  version "${version}"
-  sha256 "${sha256(`claude-whipper-${version}-mac-arm64.dmg`)}"
+const dmg = (arch) => sha256(`claude-whipper-${version}-mac-${arch}.dmg`);
 
-  url "${HOME}/releases/download/v#{version}/claude-whipper-#{version}-mac-arm64.dmg"
+const cask = `cask "claude-whipper" do
+  arch arm: "arm64", intel: "x64"
+
+  version "${version}"
+  sha256 arm:   "${dmg('arm64')}",
+         intel: "${dmg('x64')}"
+
+  url "${HOME}/releases/download/v#{version}/claude-whipper-#{version}-mac-#{arch}.dmg"
   name "Claude Whipper"
   desc "${ABOUT}"
   homepage "${HOME}"
 
-  depends_on arch: :arm64
   depends_on macos: :ventura
 
   app "Claude Whipper.app"

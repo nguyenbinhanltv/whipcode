@@ -28,6 +28,7 @@ import {
   warmth,
 } from './props';
 import type { Outfit } from './seasons';
+import { signOf } from './state-signs';
 import {
   BOT_LAYOUT,
   type BotAnimation,
@@ -52,8 +53,10 @@ const WORK_LABELS = ['Thinking...', 'Editing...', 'Running...'] as const;
 const WORK_LABEL_FOR = 2.6;
 /** Turns shorter than this, in seconds, are not worth timing. */
 const TIMED_FROM = 10;
-/** Longest text over a desk with neighbours on both sides. */
+/** Longest text over a desk with neighbours on both sides, without a sign in front of it. */
 const MAX_SIDE_TEXT = 17;
+/** The row below the tail of a bubble. */
+const TAIL_END = 39;
 /** How wide the tabs on a bubble may get, next to another desk and without one. */
 const MAX_SIDE_TABS = 108;
 const MAX_TABS = 160;
@@ -83,6 +86,10 @@ export interface Room {
   readonly silenceAfter: number;
   /** When the usage limit that has been reached ends, in milliseconds, if that is known. */
   readonly limitEnds: number | null;
+  /** Everything there is to read is twice as big. */
+  readonly bigText: boolean;
+  /** Bubbles show the state as a shape as well. */
+  readonly stateSigns: boolean;
   colorOf(project: string | null): string | null;
   readonly overclocked: boolean;
   /** Seconds since the dev last reached for the whip. */
@@ -164,7 +171,7 @@ export class Desk {
 
   /** `offset` is how far this desk stands from the right-most one, in art pixels. */
   constructor(
-    readonly offset: number,
+    public offset: number,
     private readonly room: Room,
   ) {}
 
@@ -471,19 +478,36 @@ export class Desk {
     const { status } = this;
     const text = status && this.text(status, !crowded);
     if (!status || !text) return;
-    this.bubble = drawBubble(
+    const { bigText, stateSigns, time } = this.room;
+    const sign = stateSigns ? signOf(status) : null;
+    const longest = MAX_SIDE_TEXT - (sign ? 1 : 0);
+    // Bigger bubbles grow out of the point where their tail ends.
+    const size = bigText ? 2 : 1;
+    const middle = this.offset + BOT_X;
+    ctx.save();
+    ctx.translate(middle, TAIL_END);
+    ctx.scale(size, size);
+    const { x, y, width, height } = drawBubble(
       ctx,
       {
         ...status,
+        sign,
         project: status.nick ?? status.project,
-        text: crowded ? letters(text).slice(0, MAX_SIDE_TEXT).join('') : text,
+        text: crowded ? letters(text).slice(0, longest).join('') : text,
         color: this.room.colorOf(status.project),
         tabRoom: crowded ? MAX_SIDE_TABS : MAX_TABS,
       },
-      this.offset + BOT_X - 2,
-      MIN_SCENE_WIDTH - 3,
-      this.room.time,
+      -2,
+      Math.floor((MIN_SCENE_WIDTH - 3 - middle) / size),
+      time,
     );
+    ctx.restore();
+    this.bubble = {
+      x: middle + x * size,
+      y: TAIL_END + y * size,
+      width: width * size,
+      height: height * size,
+    };
   }
 
   private drawTable(ctx: Ctx, title: string, runner: string | null): void {

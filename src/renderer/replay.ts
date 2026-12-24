@@ -1,4 +1,4 @@
-import { layered } from './backdrops';
+import { layered, type BackdropLayer, type Cut } from './backdrops';
 import { GifWriter } from './gif';
 
 const KEPT_MS = 6000;
@@ -18,23 +18,27 @@ interface Frame {
 /** Remembers the last seconds of the scene, to save them as a GIF. */
 export class Replay {
   private frames: Frame[] = [];
+  private cut: Cut = { left: 0, width: 0 };
 
-  /** Call after drawing. `now` is in milliseconds. */
-  capture(ctx: CanvasRenderingContext2D, now: number): void {
+  /** Call after drawing. `now` is in milliseconds, and `cut` the part with something in it. */
+  capture(ctx: CanvasRenderingContext2D, now: number, cut: Cut): void {
     const last = this.frames.at(-1);
     if (last && now - last.at < FRAME_CS * 10 - 4) return;
-    const { width, height } = ctx.canvas;
-    if (last && last.image.width !== width) this.frames = [];
-    this.frames.push({ image: ctx.getImageData(0, 0, width, height), at: now });
+    const { left, width } = cut;
+    const { height } = ctx.canvas;
+    if (last && (last.image.width !== width || last.image.height !== height)) this.frames = [];
+    this.cut = cut;
+    this.frames.push({ image: ctx.getImageData(left, 0, width, height), at: now });
     while (now - (this.frames[0]?.at ?? now) > KEPT_MS) this.frames.shift();
   }
 
-  /** `behind` is the wall behind the characters, if there is one. */
-  async save(dark: boolean, behind: ImageData | null): Promise<Uint8Array | null> {
+  /** `backdrop` may have a wall to put behind the characters. */
+  async save(dark: boolean, backdrop: BackdropLayer): Promise<Uint8Array | null> {
     const frames = [...this.frames];
     const first = frames[0]?.image;
     if (!first || frames.length < 2) return null;
     const { width, height } = first;
+    const behind = backdrop.picture(this.cut);
     const gif = new GifWriter({
       width,
       height,
@@ -44,7 +48,7 @@ export class Replay {
     for (const [i, { image, at }] of frames.entries()) {
       const until = frames[i + 1]?.at ?? at + FRAME_CS * 10;
       // A hidden overlay leaves gaps, which nobody wants to watch.
-      const fits = behind?.width === width;
+      const fits = behind?.width === width && behind.height === height;
       const picture = behind && fits ? layered(image, behind) : image.data;
       gif.add(picture, Math.min(50, Math.max(2, Math.round((until - at) / 10))));
       // Let the scene go on in between. While it is hidden, a timer takes a second.

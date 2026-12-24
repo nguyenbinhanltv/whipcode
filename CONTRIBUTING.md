@@ -28,7 +28,7 @@ The [code map](README.md#code-map) in the README shows where things are.
 
 ## Before you open a pull request
 
-Run the same checks as GitHub does on macOS and Windows:
+Run the same checks as GitHub does on macOS, Windows and Linux:
 
 ```bash
 pnpm build
@@ -43,7 +43,7 @@ recording.
 
 - **Visual only.** The app never sends keystrokes, signals or `Ctrl+C` to another program.
 - **Private.** Hook data stays on the computer, and only the fields the overlay needs are read. The app goes
-  online only when the user asks it to check for updates.
+  online only when the user asks it to check for updates, or turned on the weekly check.
 - **Small.** No runtime dependencies. Art, icons and sounds are drawn and generated in code, so there are no
   audio files, and image files only for the installer icon and the documentation.
 - **Light.** The overlay runs all day. Drawing slows down when nothing moves, so check the CPU use when you add
@@ -62,8 +62,19 @@ recording.
 
 ## Add or change a text
 
-Texts are in `src/shared/strings.ts`, in English with their translation. `pnpm typecheck` refuses a text that is not in
-that list. Texts for speech bubbles should be short: 17 characters fit on every desk.
+Texts are in `src/shared/languages/`, one file for each language, by their English text. `pnpm typecheck` refuses a text
+that is not in all of them. The texts for speech bubbles come first, down to `Standup time!`, and should be short: 17
+characters fit on every desk.
+
+Spanish, French, German and Portuguese have not been checked by native speakers yet. If something sounds odd to you, a
+pull request that only changes that text is very welcome.
+
+## Add a language
+
+1. Copy `src/shared/languages/es.ts`, translate it and keep blanks such as `{0}`.
+2. Add it to `LANGUAGE_NAMES` and `TRANSLATIONS` in `src/shared/strings.ts`.
+3. If the pixel font lacks a letter, draw it in `src/shared/letters.ts` or `src/renderer/font.ts`. `pnpm test` names the
+   texts that are too long or cannot be drawn.
 
 ## Make a release
 

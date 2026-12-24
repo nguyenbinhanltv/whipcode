@@ -1,4 +1,5 @@
 import {
+  BIG_TEXT_ROOM,
   MIN_SCENE_WIDTH,
   SCENE_HEIGHT,
   WORKERS,
@@ -36,17 +37,18 @@ interface Loop {
 }
 
 /** Fits the canvas to the window and returns its width in art pixels. */
-function sizeCanvas(others: readonly HTMLCanvasElement[]): number {
+function sizeCanvas(others: readonly HTMLCanvasElement[], bigText: boolean): number {
   // Every art pixel must cover a whole number of screen pixels, or fractional display
   // scaling (125%, 175%) makes some wider than others. Round down so the scene fits.
   const dpr = window.devicePixelRatio;
-  const scale = Math.max(1, Math.floor((window.innerHeight / SCENE_HEIGHT) * dpr)) / dpr;
+  const height = SCENE_HEIGHT + (bigText ? BIG_TEXT_ROOM : 0);
+  const scale = Math.max(1, Math.floor((window.innerHeight / height) * dpr)) / dpr;
   const width = Math.max(MIN_SCENE_WIDTH, Math.floor(window.innerWidth / scale));
   for (const layer of [canvas, ...others]) {
     layer.width = width;
-    layer.height = SCENE_HEIGHT;
+    layer.height = height;
     layer.style.width = `${width * scale}px`;
-    layer.style.height = `${SCENE_HEIGHT * scale}px`;
+    layer.style.height = `${height * scale}px`;
   }
   return width;
 }
@@ -75,8 +77,8 @@ function runLoop(
     scene.update(dt);
     ctx.imageSmoothingEnabled = false;
     scene.draw(ctx);
-    backdrop.draw(scene.deskWidth, scene.time, scene.dark, scene.officeCat, scene.powerCut);
-    replay.capture(ctx, now);
+    backdrop.draw(scene);
+    replay.capture(ctx, now, scene.cut);
     schedule();
   };
   const schedule = (): void => {
@@ -148,7 +150,8 @@ async function start(): Promise<void> {
     clothes: current.clothes,
     outfit,
     handle: current.weapon === 'whip',
-    blankBand: endsAt !== null,
+    // In a mirror the word on it would be the wrong way round, so the scene writes it.
+    blankBand: endsAt !== null || current.swapped,
   });
   const scene = new Scene(await loadSheets(sprites, look()), sfx, {
     hit: (hit) => api.recordHit(hit),
@@ -163,10 +166,20 @@ async function start(): Promise<void> {
     scene.deadline = endsAt;
   };
   await dress();
+  const resize = (): void => scene.resize(sizeCanvas([backdrop.canvas], current.bigText));
   const stillness = window.matchMedia('(prefers-reduced-motion: reduce)');
   const showLess = (): void => {
     scene.language = current.language;
     scene.deskLimit = current.desks;
+    scene.swapped = current.swapped;
+    scene.close = current.close;
+    scene.stateSigns = current.stateSigns;
+    document.body.classList.toggle('swapped', current.swapped);
+    document.body.classList.toggle('big-text', current.bigText);
+    if (scene.bigText !== current.bigText) {
+      scene.bigText = current.bigText;
+      resize();
+    }
     scene.calm = current.reduceMotion || stillness.matches;
     scene.silenceAfter = current.silenceAfter;
     scene.projects = current.projects;
@@ -207,7 +220,6 @@ async function start(): Promise<void> {
     void dress();
   }, CALENDAR_MS);
 
-  const resize = (): void => scene.resize(sizeCanvas([backdrop.canvas]));
   resize();
   window.addEventListener('resize', resize);
   const ctx = sceneContext();
@@ -237,7 +249,7 @@ async function start(): Promise<void> {
   });
   api.onCaptureReplay(() => {
     replay
-      .save(scene.dark, backdrop.picture)
+      .save(scene.dark, backdrop)
       .then((gif) => api.saveReplay(gif))
       .catch((error: unknown) => console.error('[replay]', error));
   });
