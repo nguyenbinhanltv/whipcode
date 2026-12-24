@@ -1,3 +1,4 @@
+import { homedir } from 'node:os';
 import type { Agent, OverlayEvent } from '../shared/types';
 import { RecentMap } from './recent';
 
@@ -6,14 +7,19 @@ import { RecentMap } from './recent';
  *
  * Field names differ (`tool_name`, `toolName`, `toolCall.name`) and so do event spellings
  * (`PreToolUse`, `pre_tool_use`), but the events mean the same thing, so everything is
- * normalised first and mapped once. Only names, session ids and error flags are read: prompts,
- * commands and file contents in the payload are never kept or logged.
+ * normalised first and mapped once. Only names, session ids, the name of the working folder
+ * and error flags are read: prompts, commands and file contents in the payload are never kept
+ * or logged.
  */
 
 type Json = Record<string, unknown>;
-type State = Omit<OverlayEvent, 'agent' | 'session'>;
+type State = Omit<OverlayEvent, 'agent' | 'session' | 'project'>;
 
 const THINKING: State = { state: 'working', label: 'Thinking...' };
+const NEW_TURN: State = { ...THINKING, newTurn: true };
+const COMPACTING: State = { state: 'working', label: 'Compacting...' };
+const READING: State = { state: 'working', label: 'Reading...', activity: 'read' };
+const BROWSING: State = { state: 'working', label: 'Browsing...', activity: 'web' };
 const EDITING: State = { state: 'working', label: 'Editing...' };
 const RUNNING: State = { state: 'working', label: 'Running...' };
 const NEEDS_INPUT: State = { state: 'idle', label: 'Need input!' };
@@ -41,6 +47,26 @@ const RUN_TOOLS = new Set([
   'execcommand',
   'runcommand',
   'runterminalcommand',
+]);
+const READ_TOOLS = new Set([
+  'read',
+  'readfile',
+  'viewfile',
+  'notebookread',
+  'grep',
+  'grepsearch',
+  'glob',
+  'ls',
+  'listdir',
+  'listdirectory',
+  'codebasesearch',
+  'findbyname',
+]);
+const WEB_TOOLS = new Set([
+  'webfetch',
+  'websearch',
+  'searchweb',
+  'readurlcontent',
 ]);
 const ASK_TOOLS = new Set([
   'askuserquestion',
@@ -77,14 +103,22 @@ function toolName(payload: Json): string {
 function beforeTool(tool: string): State {
   if (ASK_TOOLS.has(tool)) return NEEDS_INPUT;
   if (EDIT_TOOLS.has(tool)) return EDITING;
+  if (READ_TOOLS.has(tool)) return READING;
+  if (WEB_TOOLS.has(tool)) return BROWSING;
   return RUN_TOOLS.has(tool) ? RUNNING : THINKING;
 }
 
 function toState(agent: Agent, event: string, payload: Json): State | null {
   switch (event) {
     case 'userpromptsubmit':
+      return NEW_TURN;
     case 'preinvocation':
       return THINKING;
+    case 'precompact':
+      return COMPACTING;
+    case 'postcompact':
+      // After `/compact` it is your turn again; an automatic one is in the middle of the work.
+      return text(payload, 'trigger') === 'manual' ? IDLE : THINKING;
     case 'pretooluse':
       return beforeTool(toolName(payload));
     case 'posttooluse': {
@@ -123,6 +157,25 @@ function toState(agent: Agent, event: string, payload: Json): State | null {
   }
 }
 
+const MAX_PROJECT = 20;
+
+/** The last part of the working folder, limited to what the pixel font can draw. */
+function projectName(payload: Json): string {
+  const paths = payload['workspacePaths'];
+  const first: unknown = Array.isArray(paths) ? paths[0] : undefined;
+  const folder =
+    text(payload, 'cwd', 'workspaceRoot') || (typeof first === 'string' ? first : '');
+  // The home folder is named after its owner, which nobody needs to see on screen.
+  if (folder === homedir()) return '~';
+  return (folder.split(/[\\/]/).filter(Boolean).at(-1) ?? '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .normalize('NFD')
+    .replace(/[^ -~]/g, '')
+    .trim()
+    .slice(0, MAX_PROJECT);
+}
+
 /** Hooks run in parallel, so a tool report can land this long after the event that followed it. */
 const LATE_MS = 1000;
 
@@ -130,6 +183,8 @@ interface Last {
   state: State;
   at: number;
   tool: string;
+  /** The first folder seen: agents move around, but the session is still about that one. */
+  project: string;
 }
 
 export class AgentHooks {
@@ -161,12 +216,13 @@ export class AgentHooks {
     const subagent = text(payload, 'agent_id').slice(0, MAX_ID);
     const session = subagent === '' ? parent : `${parent}/${subagent}`;
     const key = `${agent}/${session}`;
-    const next: Last = { state, at: now, tool: toolName(payload) };
     const last = this.last.get(key);
+    const project = last?.project || projectName(payload);
+    const next: Last = { state, at: now, tool: toolName(payload), project };
     const events: OverlayEvent[] = [];
     if (!last || !isOutdated(event, next, last)) {
       this.last.set(key, next);
-      events.push({ agent, session, ...state });
+      events.push({ agent, session, ...state, ...(project ? { project } : {}) });
     }
     if (event === 'sessionend') {
       // Subagents that were cut off never report that they stopped.

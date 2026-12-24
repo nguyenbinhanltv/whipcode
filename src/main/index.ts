@@ -1,19 +1,33 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { app, ipcMain, type IpcMainEvent } from 'electron';
+import {
+  Notification,
+  app,
+  dialog,
+  ipcMain,
+  shell,
+  type IpcMainEvent,
+  type MessageBoxOptions,
+} from 'electron';
 import {
   AGENTS,
   IPC,
+  type Agent,
   type InitPayload,
   type OverlayEvent,
-  type SoundSettings,
+  type OverlaySettings,
   type SpriteSources,
 } from '../shared/types';
+import { HookInstaller, TARGETS } from './hook-installer';
 import { startHookServer, type HookServer } from './hook-server';
 import { registerWhipHotkey, unregisterHotkeys } from './hotkey';
+import { isQuiet } from './quiet-hours';
 import { RecentMap } from './recent';
-import { Store, resolvePort } from './store';
+import { Reminders, isQuestion } from './reminders';
+import { ACHIEVEMENTS, Stats } from './stats';
+import { Store, resolvePort, type StoreData } from './store';
 import { AppTray } from './tray';
+import { DOWNLOAD_PAGE, findUpdate } from './updates';
 import { OverlayWindow } from './window';
 
 // Safe mode is the only mode: nothing in this app sends keystrokes, signals or
@@ -21,6 +35,8 @@ import { OverlayWindow } from './window';
 
 /** Holding the hotkey auto-repeats on Windows; this keeps it to a crackable pace. */
 const MIN_WHIP_INTERVAL_MS = 80;
+/** How often to look whether a quiet hour has begun or ended. */
+const CLOCK_MS = 20_000;
 
 /** A sheet in <userData>/assets overrides one shipped in the app's assets folder. */
 function loadSheet(name: string): string | null {
@@ -38,6 +54,13 @@ function loadSheets(): SpriteSources {
   ) as SpriteSources;
 }
 
+/** The overlay never takes focus, so a dialog has to bring the app forward itself. */
+async function ask(options: MessageBoxOptions): Promise<number> {
+  app.focus({ steal: true });
+  const { response } = await dialog.showMessageBox({ title: 'Claude Whipper', ...options });
+  return response;
+}
+
 async function main(): Promise<void> {
   await app.whenReady();
   if (process.platform === 'darwin') {
@@ -49,9 +72,37 @@ async function main(): Promise<void> {
   const overlay = new OverlayWindow(store, () => refreshTray());
   const { win } = overlay;
   const lastEvents = new RecentMap<OverlayEvent>();
+  const port = resolvePort(store);
+  const installer = new HookInstaller(port);
   let hookStatus = 'Hooks: starting...';
   let hookServer: HookServer | null = null;
   let lastWhip = 0;
+  let quiet = isQuiet(store.get('quietHours'));
+
+  const send = (channel: string, payload: unknown): void => {
+    if (!win.isDestroyed()) win.webContents.send(channel, payload);
+  };
+
+  /** Tells you about a question while the overlay is hidden and cannot. */
+  const notify = ({ agent, project }: OverlayEvent): void => {
+    if (!Notification.isSupported()) return;
+    const notification = new Notification({
+      title: `${TARGETS[agent].name} needs you`,
+      body: project ? `There is a question waiting in ${project}.` : 'There is a question waiting.',
+      silent: store.get('muted') || quiet,
+    });
+    notification.on('click', () => overlay.show());
+    notification.on('failed', (_event, error) => console.warn('[notify]', error));
+    notification.show();
+  };
+  const reminders = new Reminders((event) => {
+    if (overlay.visible) send(IPC.reminder, event);
+    else notify(event);
+  });
+
+  const stats = new Stats(join(app.getPath('userData'), 'stats.json'), (title) =>
+    send(IPC.achievement, title),
+  );
 
   const broadcast = (event: OverlayEvent): void => {
     // A whip is momentary, so it never replaces the state a reload should restore.
@@ -61,7 +112,13 @@ async function main(): Promise<void> {
       if (lasting) lastEvents.set(key, event);
       else lastEvents.delete(key);
     }
-    if (!win.isDestroyed()) win.webContents.send(IPC.event, event);
+    send(IPC.event, event);
+    reminders.hear(event);
+    if (isQuestion(event) && !overlay.visible) notify(event);
+    if (event.state === 'done') {
+      stats.finish(event.agent);
+      refreshTray();
+    }
   };
 
   /** A whip the user asked for, so it also brings a hidden overlay back. */
@@ -73,50 +130,136 @@ async function main(): Promise<void> {
     broadcast({ agent: 'claude', session: '', state: 'whip' });
   };
 
-  const sound = (): SoundSettings => ({
+  const settings = (): OverlaySettings => ({
     muted: store.get('muted'),
+    quiet,
     volume: store.get('volume'),
     voice: store.get('voice'),
     typing: store.get('typing'),
+    weapon: store.get('weapon'),
   });
-  const setSound = (change: Partial<SoundSettings>): void => {
-    store.update(change);
-    win.webContents.send(IPC.sound, sound());
+  const change = (changes: Partial<StoreData>): void => {
+    store.update(changes);
+    if ('quietHours' in changes) quiet = isQuiet(store.get('quietHours'));
+    if ('hotkey' in changes) hotkeyActive = registerWhipHotkey(store.get('hotkey'), whip);
+    if ('alwaysOnTop' in changes) overlay.applyAlwaysOnTop();
+    if ('opacity' in changes || 'hideFromCapture' in changes) overlay.applyLook();
+    if ('size' in changes) overlay.applySize();
+    send(IPC.settings, settings());
     refreshTray();
   };
+
+  /** Connects an agent, or disconnects one that is connected, after asking. */
+  const connect = async (agent: Agent): Promise<void> => {
+    const { name } = TARGETS[agent];
+    const path = installer.path(agent);
+    const connected = installer.status(agent) === 'on';
+    const answer = await ask({
+      type: 'question',
+      message: connected ? `Disconnect ${name}?` : `Connect ${name}?`,
+      detail:
+        (connected
+          ? `This removes the hooks of Claude Whipper from ${path}.`
+          : `This adds hooks to ${path}, so ${name} can tell the overlay what it is doing. ` +
+            'They pass their data to this app on your computer only.') +
+        ' Everything else in the file stays, and a backup is saved next to it.',
+      buttons: [connected ? 'Disconnect' : 'Connect', 'Cancel'],
+      defaultId: 0,
+      cancelId: 1,
+    });
+    if (answer !== 0) return;
+    try {
+      const backup = connected ? installer.uninstall(agent) : installer.install(agent);
+      const next =
+        agent === 'codex' && !connected
+          ? 'Codex asks you to approve new hooks: run /hooks in Codex.'
+          : `Open ${name} sessions may need a restart.`;
+      await ask({
+        type: 'info',
+        message: connected ? `${name} is disconnected.` : `${name} is connected.`,
+        detail: backup ? `${next}\n\nBackup: ${backup}` : next,
+      });
+    } catch (error) {
+      await ask({ type: 'error', message: `Could not change ${path}`, detail: String(error) });
+    }
+    refreshTray();
+  };
+
+  const checkForUpdates = async (): Promise<void> => {
+    try {
+      const version = await findUpdate();
+      if (version === null) {
+        await ask({ type: 'info', message: `Version ${app.getVersion()} is the latest.` });
+        return;
+      }
+      const answer = await ask({
+        type: 'info',
+        message: `Version ${version} is available.`,
+        buttons: ['Open Download Page', 'Later'],
+        defaultId: 0,
+        cancelId: 1,
+      });
+      if (answer === 0) await shell.openExternal(DOWNLOAD_PAGE);
+    } catch (error) {
+      await ask({ type: 'error', message: 'Could not check for updates.', detail: String(error) });
+    }
+  };
+
+  // An unpackaged copy would register the bare Electron binary.
+  const openAtLogin = (): boolean | null =>
+    app.isPackaged ? app.getLoginItemSettings().openAtLogin : null;
 
   const tray = new AppTray({
     toggleVisible: () => (overlay.visible ? overlay.hide() : overlay.show()),
     whip,
-    setSound,
+    change,
     resetPosition: () => {
       overlay.resetPosition();
       overlay.show();
     },
-    toggleAlwaysOnTop: () => {
-      store.set('alwaysOnTop', !store.get('alwaysOnTop'));
-      overlay.applyAlwaysOnTop();
+    connect: (agent) => void connect(agent),
+    toggleOpenAtLogin: () => {
+      app.setLoginItemSettings({ openAtLogin: !openAtLogin() });
       refreshTray();
     },
+    editSettings: () => void shell.openPath(store.path),
+    checkForUpdates: () => void checkForUpdates(),
     quit: () => app.quit(),
   });
-  const hotkeyActive = registerWhipHotkey(whip);
+  let hotkeyActive = registerWhipHotkey(store.get('hotkey'), whip);
 
   function refreshTray(): void {
     tray.update({
       visible: overlay.visible,
-      sound: sound(),
-      alwaysOnTop: store.get('alwaysOnTop'),
+      settings: store.all,
+      quiet,
       hookStatus,
       hotkeyActive,
+      hooks: Object.fromEntries(
+        AGENTS.map((agent) => [agent, installer.status(agent)]),
+      ) as Record<Agent, ReturnType<HookInstaller['status']>>,
+      stats: {
+        lines: stats.summary(),
+        unlocked: ACHIEVEMENTS.filter((a) => a.reached(stats.totals)).map((a) => a.title),
+        locked: ACHIEVEMENTS.filter((a) => !a.reached(stats.totals)),
+      },
+      openAtLogin: openAtLogin(),
     });
   }
   refreshTray();
 
+  const clock = setInterval(() => {
+    const now = isQuiet(store.get('quietHours'));
+    if (now === quiet) return;
+    quiet = now;
+    send(IPC.settings, settings());
+    refreshTray();
+  }, CLOCK_MS);
+
   ipcMain.handle(
     IPC.init,
     (): InitPayload => ({
-      sound: sound(),
+      settings: settings(),
       sprites: loadSheets(),
       lastEvents: [...lastEvents.values()],
     }),
@@ -127,18 +270,38 @@ async function main(): Promise<void> {
   ipcMain.on(IPC.dragStart, () => overlay.dragStart());
   ipcMain.on(IPC.dragMove, () => overlay.dragMove());
   ipcMain.on(IPC.dragEnd, () => overlay.dragEnd());
-  ipcMain.on(IPC.toggleMute, () => setSound({ muted: !store.get('muted') }));
+  ipcMain.on(IPC.toggleMute, () => change({ muted: !store.get('muted') }));
+  ipcMain.on(IPC.recordHit, (_event: IpcMainEvent, combo: unknown) => {
+    stats.hit(typeof combo === 'number' ? combo : 1);
+    refreshTraySoon();
+  });
+  ipcMain.on(IPC.recordCoffee, (_event: IpcMainEvent, endedStrike: unknown) => {
+    stats.coffee(endedStrike === true);
+    refreshTraySoon();
+  });
   ipcMain.on(IPC.hide, () => overlay.hide());
+
+  // Rebuilding the menu for every hit of a combo would be wasteful.
+  let trayTimer: NodeJS.Timeout | null = null;
+  function refreshTraySoon(): void {
+    trayTimer ??= setTimeout(() => {
+      trayTimer = null;
+      refreshTray();
+    }, 1500);
+  }
 
   app.on('second-instance', () => overlay.show());
   app.on('window-all-closed', () => app.quit());
   app.on('will-quit', () => {
     unregisterHotkeys();
+    clearInterval(clock);
+    if (trayTimer) clearTimeout(trayTimer);
+    reminders.clear();
+    stats.flush();
     tray.destroy();
     void hookServer?.close();
   });
 
-  const port = resolvePort(store);
   try {
     hookServer = await startHookServer(port, broadcast);
     hookStatus = `Hooks: ${hookServer.url.replace('http://', '')}`;

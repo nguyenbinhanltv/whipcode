@@ -4,12 +4,24 @@ import {
   SCENE_HEIGHT,
   type Agent,
   type OverlayEvent,
+  type Weapon,
 } from '../shared/types';
-import { AgentBoard, type BaseState } from './agents';
+import { AgentBoard, type AgentStatus, type BaseState } from './agents';
 import type { Sfx } from './audio';
 import { Chatter } from './chatter';
 import { drawOutlinedText, drawSmallText, drawText, smallTextWidth, textWidth } from './font';
 import { Particles } from './particles';
+import {
+  RACK,
+  drawActivity,
+  drawBlossom,
+  drawLamp,
+  drawMug,
+  drawRack,
+  drawStrikeSign,
+  drawWeapon,
+} from './props';
+import type { Outfit } from './seasons';
 import {
   BOT_COLORS,
   BOT_LAYOUT,
@@ -18,6 +30,8 @@ import {
   type DevAnimation,
   type SpriteSheet,
 } from './sprites';
+import { Temper } from './temper';
+import { clockTime, roughTime } from './time';
 
 interface Point {
   x: number;
@@ -62,7 +76,24 @@ const NAP_AFTER = 20;
 const WORK_LABELS = ['Thinking...', 'Editing...', 'Running...'] as const;
 const WORK_LABEL_FOR = 2.6;
 
+/** Turns shorter than this, in seconds, are not worth timing. */
+const TIMED_FROM = 10;
+const REMARK_FOR = 3;
+const MUG_FOR = 25;
+const BANNER_FOR = 5;
+
 const KEYS = { x: 108, y: 82, columns: 11, rows: 2 };
+
+export interface Sheets {
+  dev: SpriteSheet<DevAnimation>;
+  bots: Record<Agent, SpriteSheet<BotAnimation>>;
+}
+
+/** What happens in the scene that is worth counting. */
+export interface SceneEvents {
+  hit(combo: number): void;
+  coffee(endedStrike: boolean): void;
+}
 
 /** Owns all scene state. `update` advances time, `draw` paints one frame. */
 export class Scene {
@@ -98,16 +129,41 @@ export class Scene {
   private lastKeyFrame = -1;
   private litKeys: { column: number; row: number; left: number }[] = [];
 
+  private readonly temper = new Temper();
+  /** Something the bot says for a moment, in place of what it is doing. */
+  private remark = { text: '', left: 0 };
+  private mugLeft = 0;
+  private banner = { title: '', left: 0 };
+
+  weapon: Weapon = 'whip';
+  outfit: Outfit = 'plain';
+  dark = false;
+
   constructor(
-    private readonly dev: SpriteSheet<DevAnimation>,
-    private readonly bots: Record<Agent, SpriteSheet<BotAnimation>>,
+    private sheets: Sheets,
     private readonly sfx: Sfx,
+    private readonly events: SceneEvents,
   ) {
     this.chatter = new Chatter((speaker, line) => sfx.speak(speaker, line));
   }
 
   resize(width: number): void {
     this.gap = Math.max(0, width - MIN_SCENE_WIDTH);
+    this.sfx.spread = this.distance;
+  }
+
+  /** Swaps the art, for another season or weapon. */
+  dress(sheets: Sheets): void {
+    this.sheets = sheets;
+  }
+
+  /** What every busy or waiting session is up to, for the list. */
+  get sessions(): { agent: Agent; name: string; text: string }[] {
+    return this.board.active.map((status) => ({
+      agent: status.agent,
+      name: status.project ?? status.agent,
+      text: this.describe(status) ?? status.state,
+    }));
   }
 
   /** 0 when the characters are side by side, 1 when they are a screen apart. */
@@ -124,6 +180,7 @@ export class Scene {
     if (this.whipTime !== null || this.panic > 0 || this.shake > 0 || this.hitstop > 0) return 60;
     const { state } = this.board.current;
     if (state === 'done') return 60;
+    if (this.banner.left > 0 || this.mugLeft > 0) return 30;
     if (state === 'working' || this.overdrive > 0 || this.particles.count > 0) return 30;
     return 12;
   }
@@ -136,6 +193,31 @@ export class Scene {
   /** Picks up where a reloaded page left off, without chiming about it again. */
   restore(event: OverlayEvent): void {
     if (event.state !== 'whip') this.board.report(event, event.state, event.label ?? null);
+  }
+
+  /** A question has been open for a while. */
+  remind(event: OverlayEvent): void {
+    this.sfx.ask();
+    this.chatter.hear(event);
+  }
+
+  coffee(): void {
+    if (this.mugLeft > MUG_FOR - 3) return;
+    const ended = this.temper.coffee();
+    this.mugLeft = MUG_FOR;
+    this.say(ended ? 'Back to work!' : 'Thanks, boss!');
+    this.particles.hearts(BOT_X, 44, ended ? 9 : 4);
+    this.chatter.react(this.agent, 'thanks');
+    this.events.coffee(ended);
+  }
+
+  celebrate(title: string): void {
+    this.banner = { title, left: BANNER_FOR };
+    this.sfx.unlock();
+  }
+
+  private say(text: string): void {
+    this.remark = { text, left: REMARK_FOR };
   }
 
   whip(): void {
@@ -193,7 +275,11 @@ export class Scene {
       return;
     }
     this.time += dt;
-    this.board.update(dt);
+    this.temper.update(dt);
+    this.remark.left -= dt;
+    this.mugLeft -= dt;
+    this.banner.left -= dt;
+    this.board.update();
     this.followBoard();
     this.chatter.update();
     this.updateWhip(dt);
@@ -225,15 +311,19 @@ export class Scene {
 
   private strike(): void {
     this.cracked = true;
-    this.hitstop = HITSTOP;
-    this.shake = SHAKE;
-    this.arc = FLASH_ARC;
+    // A feather only tickles.
+    const gentle = this.weapon === 'feather';
+    this.hitstop = gentle ? 0 : HITSTOP;
+    this.shake = gentle ? 0 : SHAKE;
+    this.arc = this.weapon === 'whip' ? FLASH_ARC : 0;
     this.panic = PANIC;
-    this.overdrive = OVERDRIVE;
+    const wasOnStrike = this.temper.onStrike;
+    if (this.temper.whipped() || wasOnStrike) this.say('No coffee, no code!');
+    this.overdrive = this.temper.onStrike ? 0 : OVERDRIVE;
+    this.events.hit(this.combo);
     this.botTime = 0;
     this.particles.clearSnores();
-    this.sfx.crack(Math.min(1, this.combo / OVERCLOCK_AT));
-    this.sfx.yelp(this.agent);
+    this.sfx.hit(this.weapon, Math.min(1, this.combo / OVERCLOCK_AT), this.agent);
     if (this.overclocked && !this.fanfared) {
       this.fanfared = true;
       this.sfx.overclock();
@@ -249,7 +339,9 @@ export class Scene {
     const wasPanicking = this.panic > 0;
     this.panic = Math.max(0, this.panic - dt);
     if (!wasPanicking) this.overdrive = Math.max(0, this.overdrive - dt);
-    else if (this.panic === 0) this.chatter.recovered(this.agent);
+    else if (this.panic === 0) {
+      this.chatter.recovered(this.agent, this.temper.onStrike ? 'refuse' : 'reply');
+    }
 
     const typing = this.botAnimation === 'type';
     const speed = typing && this.overdrive > 0 ? 2 : 1;
@@ -276,6 +368,7 @@ export class Scene {
     this.emit -= dt;
     if (this.emit > 0) return;
     this.emit = 0.3;
+    if (this.mugLeft > 0) this.particles.steam(100, 70);
     switch (this.botAnimation) {
       case 'type':
         if (this.overclocked || this.overdrive > 0 || Math.random() < 0.4) {
@@ -307,30 +400,48 @@ export class Scene {
   private get botAnimation(): BotAnimation {
     if (this.panic > 0) return 'panic';
     if (this.overdrive > 0) return 'type';
-    const { state, label, age } = this.board.current;
+    if (this.temper.onStrike) return 'idle';
+    const { state, label, activity, since } = this.board.current;
     switch (state) {
       case 'working':
-        return 'type';
+        return activity === 'read' ? 'idle' : 'type';
       case 'done':
         return 'cheer';
       case 'error':
         return 'dizzy';
       case 'idle':
         // A label such as "Need input!" means the bot is waiting on you, not sleeping.
-        return label === null && Math.min(age, this.sinceWhip) > NAP_AFTER
+        return label === null && Math.min(this.board.since(since), this.sinceWhip) > NAP_AFTER
           ? 'nap'
           : 'idle';
     }
   }
 
+  /** The bot holds a prop only while it is calmly doing that work. */
+  private get showsActivity(): boolean {
+    const calm = this.panic <= 0 && this.overdrive <= 0 && !this.temper.onStrike;
+    return calm && this.board.current.state === 'working';
+  }
+
   private get bubbleText(): string | null {
     if (this.panic > 0) return null;
     const { state, label } = this.board.current;
-    if (label) return label;
-    if (state === 'working') {
-      return WORK_LABELS[Math.floor(this.time / WORK_LABEL_FOR) % WORK_LABELS.length] ?? null;
+    // Nothing may cover a question that is waiting for you.
+    if (this.remark.left > 0 && !(state === 'idle' && label)) return this.remark.text;
+    return this.describe(this.board.current) ?? (this.overdrive > 0 ? 'On it!!' : null);
+  }
+
+  /** `Running... 2:14`, `Need input!`, `Done in 4m!`, or null when there is nothing to say. */
+  private describe({ state, label, turnSince, took }: AgentStatus): string | null {
+    if (state === 'done') {
+      return label ?? (took !== null && took >= TIMED_FROM ? `Done in ${roughTime(took)}!` : null);
     }
-    return this.overdrive > 0 ? 'On it!!' : null;
+    if (state !== 'working') return label;
+    const work =
+      label ?? WORK_LABELS[Math.floor(this.time / WORK_LABEL_FOR) % WORK_LABELS.length] ?? '';
+    const seconds = turnSince === null ? 0 : this.board.since(turnSince);
+    const text = work.slice(0, MAX_LABEL_LENGTH);
+    return seconds >= TIMED_FROM ? `${text} ${clockTime(seconds)}` : text;
   }
 
   // -- Drawing --------------------------------------------------------------
@@ -348,27 +459,68 @@ export class Scene {
     // The lash stays behind the dev's head until it has swung past it.
     const lashBehind = this.whipTime !== null && this.whipTime < this.windup + this.swing / 2;
     drawShadow(ctx, DEV_POS.x + 11, 32);
-    if (lashBehind) drawLash(ctx, lash);
-    this.dev.draw(ctx, this.devAnimation, this.time, DEV_POS.x, DEV_POS.y);
+    if (lashBehind) this.drawArms(ctx, lash);
+    this.sheets.dev.draw(ctx, this.devAnimation, this.time, DEV_POS.x, DEV_POS.y);
     ctx.translate(this.gap, 0);
     drawShadow(ctx, 94, 60);
+    const { active } = this.board;
+    if (active.length > 1) {
+      drawShadow(ctx, RACK.x - 1, RACK.width + 2);
+      drawRack(ctx, active, this.time);
+    }
+    if (this.dark) drawLamp(ctx);
+    else if (this.outfit === 'tet') drawBlossom(ctx);
     this.drawDesk(ctx);
     this.drawBot(ctx);
+    const { activity } = this.board.current;
+    if (activity && this.showsActivity) drawActivity(ctx, activity, this.time);
+    if (this.temper.onStrike) drawStrikeSign(ctx, this.time);
     ctx.translate(-this.gap, 0);
-    if (!lashBehind) drawLash(ctx, lash);
+    if (!lashBehind) this.drawArms(ctx, lash);
     ctx.translate(this.gap, 0);
+    if (this.mugLeft > 0) drawMug(ctx);
     if (this.arc > 0) drawFlashArc(ctx, this.arc / FLASH_ARC);
     this.particles.draw(ctx);
     this.drawBubble(ctx);
     // The HUD sits near the edge, so the shake would push it out of the window.
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     this.drawCombo(ctx);
+    this.drawBanner(ctx);
   }
 
   private get devAnimation(): DevAnimation {
     if (this.whipTime === null) return 'idle';
     if (this.whipTime < this.windup) return 'windup';
     return this.whipTime <= this.windup + this.swing + CRACK_HOLD ? 'crack' : 'recover';
+  }
+
+  /** Whatever the dev fights with: the lash, or something to throw. */
+  private drawArms(ctx: CanvasRenderingContext2D, lash: Lash): void {
+    const { weapon } = this;
+    if (weapon === 'whip') return drawLash(ctx, lash);
+    const anchor = WHIP_ANCHORS[this.devAnimation];
+    const hand = { x: DEV_POS.x + anchor.x + 5, y: DEV_POS.y + anchor.y };
+    const strike = { x: STRIKE.x + this.gap, y: STRIKE.y };
+    let t = this.whipTime;
+    if (t === null || t < this.windup) {
+      return drawWeapon(ctx, weapon, hand.x, hand.y, t === null ? 0 : 3);
+    }
+    t = (t - this.windup) / this.swing;
+    if (t < 1) {
+      const height = Math.sin(Math.PI * t) * (14 + 22 * this.distance);
+      const x = hand.x + (strike.x - hand.x) * t;
+      const y = hand.y + (strike.y - hand.y) * t - height;
+      return drawWeapon(ctx, weapon, x, y, Math.floor(t * (4 + 8 * this.distance)));
+    }
+    // It bounces off and drops to the floor; the dev always has another one.
+    t = ((t - 1) * this.swing - CRACK_HOLD) / this.recover;
+    if (t < 0) return drawWeapon(ctx, weapon, strike.x - 4, strike.y);
+    if (t < 0.6) {
+      const fall = t / 0.6;
+      const y = strike.y - Math.sin(Math.PI * Math.min(1, fall * 1.4)) * 8 + fall * fall * 28;
+      return drawWeapon(ctx, weapon, strike.x - 4 - fall * 16, y, -Math.floor(fall * 4));
+    }
+    drawWeapon(ctx, weapon, hand.x, hand.y);
   }
 
   private lashCurve(): Lash {
@@ -515,14 +667,14 @@ export class Scene {
       const progress = 1 - this.panic / PANIC;
       y -= Math.round(Math.sin(Math.min(1, progress * 1.25) * Math.PI) * 13);
     } else if (animation === 'cheer') {
-      y -= Math.round(Math.abs(Math.sin(this.board.current.age * 6)) * 5);
+      y -= Math.round(Math.abs(Math.sin(this.board.since(this.board.current.since) * 6)) * 5);
     }
     const flash = this.hitstop > 0 ? '#ffffff' : undefined;
-    this.bots[this.agent].draw(ctx, animation, this.botTime, BOT_POS.x, y, flash);
+    this.sheets.bots[this.agent].draw(ctx, animation, this.botTime, BOT_POS.x, y, flash);
   }
 
   private drawBubble(ctx: CanvasRenderingContext2D): void {
-    const text = this.bubbleText?.slice(0, MAX_LABEL_LENGTH);
+    const text = this.bubbleText;
     if (!text) return;
     const width = textWidth(text) + 8;
     const x = Math.min(MIN_SCENE_WIDTH - 3 - width, Math.round(BOT_X - width / 2));
@@ -539,11 +691,38 @@ export class Scene {
     ctx.fillRect(tail, y + 12, 4, 2);
     ctx.fillRect(tail + 1, y + 14, 2, 1);
 
-    // Trailing dots tick over while the bubble keeps its width.
-    const stem = text.replace(/\.+$/, '');
-    const dots = text.length - stem.length;
-    const shown = dots > 0 ? 1 + (Math.floor(this.time * 3) % dots) : 0;
-    drawText(ctx, stem + '.'.repeat(shown), x + 4, y + 2, INK);
+    // The dots tick over while the bubble keeps its width.
+    const [, stem = text, dots = '', rest = ''] = /^(.*?)(\.+)( [\d:]+)?$/.exec(text) ?? [];
+    const shown = dots ? 1 + (Math.floor(this.time * 3) % dots.length) : 0;
+    drawText(ctx, (stem + '.'.repeat(shown)).padEnd(stem.length + dots.length) + rest, x + 4, y + 2, INK);
+
+    // Which project this is about, on a tab sticking out of the bubble.
+    const { agent, project } = this.board.current;
+    const name = project?.toUpperCase() ?? '';
+    const tab = smallTextWidth(name) + 6;
+    if (tab <= 6) return;
+    ctx.fillStyle = INK;
+    ctx.fillRect(x + 2, y - 9, tab + 2, 9);
+    ctx.fillStyle = BOT_COLORS[agent].body;
+    ctx.fillRect(x + 3, y - 8, tab, 8);
+    drawSmallText(ctx, name, x + 6, y - 7, '#ffffff');
+  }
+
+  private drawBanner(ctx: CanvasRenderingContext2D): void {
+    const { title, left } = this.banner;
+    if (left <= 0) return;
+    // Slides down at first and back up at the end.
+    const y = 40 - Math.round(Math.max(0, 1 - left * 4, 1 - (BANNER_FOR - left) * 4) * 60);
+    const x = 98;
+    const width = Math.max(textWidth(title), 66) + 10;
+    ctx.fillStyle = INK;
+    ctx.fillRect(x - 1, y - 1, width + 2, 24);
+    ctx.fillStyle = '#ffd166';
+    ctx.fillRect(x, y, width, 22);
+    ctx.fillStyle = '#fff8f0';
+    ctx.fillRect(x + 1, y + 1, width - 2, 20);
+    drawSmallText(ctx, 'ACHIEVEMENT!', x + 5, y + 3, '#e07a4b');
+    drawText(ctx, title, x + 5, y + 11, INK);
   }
 
   private drawCombo(ctx: CanvasRenderingContext2D): void {

@@ -18,6 +18,7 @@ interface Particle {
   /** Sideways wobble in pixels. */
   sway: number;
   glyph?: string;
+  heart?: boolean;
   /** One-pixel edge so dark smoke still shows on a dark wallpaper. */
   rim?: string;
 }
@@ -171,6 +172,21 @@ export class Particles {
     });
   }
 
+  /** Little hearts floating up. */
+  hearts(x: number, y: number, count: number): void {
+    for (let i = 0; i < count; i++) {
+      this.add({
+        x: x + between(-14, 14),
+        y: y + between(-4, 4),
+        vy: between(-22, -12),
+        life: between(0.9, 1.5),
+        ramp: ['#ff5a5f', '#ff8a8f', '#ffb3b6'],
+        sway: 2,
+        heart: true,
+      });
+    }
+  }
+
   /** The bot just woke up. */
   clearSnores(): void {
     this.items = this.items.filter((p) => p.glyph === undefined);
@@ -197,6 +213,7 @@ export class Particles {
       const color = p.ramp[Math.min(p.ramp.length - 1, Math.floor(progress * p.ramp.length))];
       if (!color) continue;
       if (p.glyph) drawOutlinedText(ctx, p.glyph, swayedX(p), Math.round(p.y), color, '#1d1a26');
+      else if (p.heart) drawHeart(ctx, swayedX(p), Math.round(p.y), color);
       else drawPuff(ctx, p, color, 0);
     }
   }
@@ -204,6 +221,17 @@ export class Particles {
 
 function swayedX(p: Particle): number {
   return Math.round(p.x + Math.sin(p.age * 7 + p.life * 20) * p.sway);
+}
+
+const HEART = ['.#.#.', '#####', '#####', '.###.', '..#..'];
+
+function drawHeart(ctx: CanvasRenderingContext2D, x: number, y: number, color: string): void {
+  ctx.fillStyle = color;
+  HEART.forEach((row, dy) => {
+    [...row].forEach((dot, dx) => {
+      if (dot === '#') ctx.fillRect(x + dx - 2, y + dy - 2, 1, 1);
+    });
+  });
 }
 
 /** A square, or a square with its corners cut once it is big enough to look round. */

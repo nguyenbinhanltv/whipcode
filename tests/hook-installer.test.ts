@@ -1,0 +1,126 @@
+import assert from 'node:assert/strict';
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, test } from 'node:test';
+import { HookInstaller, TARGETS } from '../src/main/hook-installer';
+import { AGENTS } from '../src/shared/types';
+
+let home = '';
+beforeEach(() => {
+  home = mkdtempSync(join(tmpdir(), 'claude-whipper-hooks-'));
+});
+afterEach(() => rmSync(home, { recursive: true, force: true }));
+
+const installer = (port = 4789): HookInstaller => new HookInstaller(port, home, {});
+const read = (path: string): Record<string, unknown> => JSON.parse(readFileSync(path, 'utf8'));
+
+/** A Claude settings file with the user's own keys and hooks in it. */
+const MINE = {
+  model: 'opus',
+  hooks: {
+    Stop: [{ hooks: [{ type: 'command', command: 'say done' }] }],
+    PreToolUse: [
+      { matcher: 'Bash', hooks: [{ type: 'command', command: 'curl http://127.0.0.1:9000/event' }] },
+    ],
+    SessionStart: [],
+  },
+  permissions: { allow: ['Read'], deny: [] },
+};
+function writeMine(content: unknown = MINE): string {
+  mkdirSync(join(home, '.claude'), { recursive: true });
+  const path = join(home, '.claude', 'settings.json');
+  writeFileSync(path, JSON.stringify(content, null, 2));
+  return path;
+}
+
+test('an agent that is not on this computer is left alone', () => {
+  for (const agent of AGENTS) assert.equal(installer().status(agent), 'missing');
+});
+
+test('connecting creates a file where there was none, for every agent', () => {
+  for (const agent of AGENTS) {
+    mkdirSync(join(home, ...TARGETS[agent].home), { recursive: true });
+    assert.equal(installer().status(agent), 'off');
+    assert.equal(installer().install(agent), null);
+    assert.equal(installer().status(agent), 'on');
+    assert.deepEqual(read(installer().path(agent)), TARGETS[agent].hooks);
+  }
+});
+
+test('connecting and disconnecting leaves the rest of the file as it was', () => {
+  const path = writeMine();
+  chmodSync(path, 0o600);
+  const backup = installer().install('claude');
+  const merged = read(path) as typeof MINE;
+  assert.equal(merged.model, 'opus');
+  assert.deepEqual(merged.permissions, MINE.permissions);
+  assert.deepEqual(merged.hooks.Stop[0], MINE.hooks.Stop[0]);
+  assert.equal(merged.hooks.Stop.length, 2);
+  assert.deepEqual(merged.hooks.PreToolUse[0], MINE.hooks.PreToolUse[0]);
+  // Windows has no such modes.
+  if (process.platform !== 'win32') assert.equal(statSync(path).mode & 0o777, 0o600);
+  assert.ok(backup);
+  assert.deepEqual(read(backup), MINE);
+  installer().uninstall('claude');
+  assert.deepEqual(read(path), MINE);
+});
+
+test('connecting twice changes nothing', () => {
+  const path = writeMine();
+  installer().install('claude');
+  const once = readFileSync(path, 'utf8');
+  installer().install('claude');
+  assert.equal(readFileSync(path, 'utf8'), once);
+});
+
+test('hooks from an older version, or for another port, are replaced', () => {
+  const old = { type: 'command', command: `curl -d '{"state":"done"}' http://127.0.0.1:4789/event` };
+  const path = writeMine({
+    ...MINE,
+    hooks: { Stop: [{ hooks: [...(MINE.hooks.Stop[0]?.hooks ?? []), old] }] },
+  });
+  assert.equal(installer().status('claude'), 'outdated');
+  installer().install('claude');
+  assert.equal(installer().status('claude'), 'on');
+  assert.ok(!readFileSync(path, 'utf8').includes('/event'));
+  assert.ok(readFileSync(path, 'utf8').includes('say done'));
+
+  assert.equal(installer(5000).status('claude'), 'outdated');
+  installer(5000).install('claude');
+  assert.ok(!readFileSync(path, 'utf8').includes('4789'));
+  assert.ok(readFileSync(path, 'utf8').includes('127.0.0.1:5000/hook/claude'));
+});
+
+test('a file with a mistake in it is never touched', () => {
+  const path = writeMine();
+  writeFileSync(path, '{ "model": "opus", }');
+  assert.equal(installer().status('claude'), 'broken');
+  assert.throws(() => installer().install('claude'));
+  assert.equal(readFileSync(path, 'utf8'), '{ "model": "opus", }');
+  assert.deepEqual(readdirSync(join(home, '.claude')), ['settings.json']);
+});
+
+test('a linked settings file stays a link', { skip: process.platform === 'win32' }, () => {
+  mkdirSync(join(home, 'dotfiles'));
+  mkdirSync(join(home, '.claude'));
+  const real = join(home, 'dotfiles', 'claude.json');
+  writeFileSync(real, JSON.stringify(MINE));
+  symlinkSync(real, join(home, '.claude', 'settings.json'));
+  installer().install('claude');
+  assert.ok(lstatSync(join(home, '.claude', 'settings.json')).isSymbolicLink());
+  assert.ok(readFileSync(real, 'utf8').includes('/hook/claude'));
+  assert.ok(existsSync(real));
+});

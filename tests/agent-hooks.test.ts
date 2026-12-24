@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { homedir } from 'node:os';
 import { test } from 'node:test';
 import { AgentHooks } from '../src/main/agent-hooks';
 import type { Agent } from '../src/shared/types';
@@ -26,7 +27,7 @@ test('codex', () => {
   assert.equal(hook('Stop', { stop_hook_active: false }), 'done');
   assert.equal(hook('Interrupt'), 'idle');
   assert.equal(hook('SessionEnd', { reason: 'other' }), 'idle');
-  assert.equal(hook('PreCompact'), null);
+  assert.equal(hook('PreCompact'), 'working:Compacting...');
 });
 
 test('claude', () => {
@@ -163,4 +164,33 @@ test('odd payloads never throw', () => {
   const hooks = new AgentHooks();
   for (let i = 0; i < 1000; i++) hooks.read('claude', 'PreToolUse', `{"session_id":"${i}"}`);
   assert.equal(hooks.read('claude', 'SessionEnd', '{"session_id":"999"}').length, 1);
+});
+
+test('reading and browsing are told apart from other work', () => {
+  const read = (tool_name: string) =>
+    new AgentHooks().read('claude', 'PreToolUse', JSON.stringify({ session_id: 's', tool_name }))[0];
+  assert.equal(read('Read')?.activity, 'read');
+  assert.equal(read('Grep')?.label, 'Reading...');
+  assert.equal(read('WebSearch')?.activity, 'web');
+  assert.equal(read('Bash')?.activity, undefined);
+});
+
+test('compacting by hand ends in a rest, an automatic one in more work', () => {
+  assert.equal(show('claude', { hook_event_name: 'PostCompact', trigger: 'manual' }), 'idle');
+  assert.equal(show('claude', { hook_event_name: 'PostCompact', trigger: 'auto' }), 'working:Thinking...');
+  assert.equal(show('claude', { hook_event_name: 'StopFailure', error: 'rate_limit' }), 'error');
+});
+
+test('a session is named after the first folder it was seen in', () => {
+  const hooks = new AgentHooks();
+  const project = (payload: object): string | undefined =>
+    hooks.read('claude', 'PreToolUse', JSON.stringify({ tool_name: 'Bash', ...payload }))[0]?.project;
+  assert.equal(project({ session_id: 'a', cwd: '/Users/x/dev/shop' }), 'shop');
+  assert.equal(project({ session_id: 'a', cwd: '/Users/x/dev/shop/src' }), 'shop');
+  assert.equal(project({ session_id: 'a' }), 'shop');
+  assert.equal(project({ session_id: 'b', cwd: 'C:\\work\\api\\' }), 'api');
+  assert.equal(project({ session_id: 'c', cwd: '/x/Dự án đầu tiên' }), 'Du an dau tien');
+  assert.equal(project({ session_id: 'd', cwd: homedir() }), '~');
+  assert.equal(project({ session_id: 'e' }), undefined);
+  assert.equal(project({ session_id: 'f', workspacePaths: ['/x/site'] }), 'site');
 });

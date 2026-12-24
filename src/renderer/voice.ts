@@ -2,7 +2,7 @@ import type { Agent } from '../shared/types';
 
 /** Characters talk in beeps, one per syllable, like in old role-playing games. */
 export type Speaker = 'dev' | Agent;
-export type Line = 'bark' | 'reply' | 'cheer' | 'ask';
+export type Line = 'bark' | 'reply' | 'cheer' | 'ask' | 'refuse' | 'thanks';
 
 /** Semitones above the speaker's pitch at the start and end of a beep, and its seconds. */
 type Syllable = readonly [from: number, to: number, seconds: number];
@@ -81,6 +81,24 @@ const PHRASES: Record<Line, readonly Phrase[]> = {
     [[4, 9, 0.09], [6, 6, 0.14], 0.09, [3, 0, 0.09], [7, 12, 0.18]],
     // "Sếp ơi? Sếp ơi?"
     [[4, 9, 0.08], [7, 9, 0.13], 0.12, [6, 11, 0.08], [9, 12, 0.16]],
+  ],
+  refuse: [
+    // "Không làm nữa!"
+    [
+      [3, 3, 0.09],
+      [1, -3, 0.1],
+      [2, 8, 0.2],
+    ],
+    // "Nghỉ! Nghỉ!"
+    [[1, 5, 0.12], 0.06, [1, 6, 0.16]],
+  ],
+  thanks: [
+    // "Cảm ơn sếp!"
+    [
+      [2, 5, 0.09],
+      [4, 4, 0.1],
+      [7, 12, 0.18],
+    ],
   ],
 };
 

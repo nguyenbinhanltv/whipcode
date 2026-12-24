@@ -3,7 +3,7 @@ import {
   IPC,
   type InitPayload,
   type OverlayEvent,
-  type SoundSettings,
+  type OverlaySettings,
   type WhipperApi,
 } from '../shared/types';
 
@@ -13,9 +13,17 @@ const api: WhipperApi = {
   onEvent: (listener) => {
     ipcRenderer.on(IPC.event, (_event, payload: OverlayEvent) => listener(payload));
   },
-  onSound: (listener) => {
-    ipcRenderer.on(IPC.sound, (_event, sound: SoundSettings) => listener(sound));
+  onSettings: (listener) => {
+    ipcRenderer.on(IPC.settings, (_event, settings: OverlaySettings) => listener(settings));
   },
+  onReminder: (listener) => {
+    ipcRenderer.on(IPC.reminder, (_event, payload: OverlayEvent) => listener(payload));
+  },
+  onAchievement: (listener) => {
+    ipcRenderer.on(IPC.achievement, (_event, title: string) => listener(title));
+  },
+  recordHit: (combo) => ipcRenderer.send(IPC.recordHit, combo),
+  recordCoffee: (endedStrike) => ipcRenderer.send(IPC.recordCoffee, endedStrike),
   setInteractive: (interactive) => ipcRenderer.send(IPC.setInteractive, interactive),
   dragStart: () => ipcRenderer.send(IPC.dragStart),
   dragMove: () => ipcRenderer.send(IPC.dragMove),

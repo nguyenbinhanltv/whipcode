@@ -1,0 +1,155 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { mock, test } from 'node:test';
+import { isSafeAccelerator } from '../src/main/accelerator';
+import { isQuiet, parseQuietHours } from '../src/main/quiet-hours';
+import { Reminders } from '../src/main/reminders';
+import { Stats } from '../src/main/stats';
+import { isNewer } from '../src/main/version';
+import { isDark, outfitFor } from '../src/renderer/seasons';
+import { Temper } from '../src/renderer/temper';
+import { clockTime, roughTime } from '../src/renderer/time';
+import type { OverlayEvent } from '../src/shared/types';
+
+const at = (time: string): Date => new Date(`2026-06-01T${time}:00`);
+
+test('quiet hours can run past midnight', () => {
+  const night = { from: '22:00', to: '07:00' };
+  for (const [time, quiet] of [
+    ['21:59', false],
+    ['22:00', true],
+    ['03:00', true],
+    ['06:59', true],
+    ['07:00', false],
+  ] as const) {
+    assert.equal(isQuiet(night, at(time)), quiet, time);
+  }
+  assert.equal(isQuiet({ from: '09:00', to: '17:00' }, at('12:00')), true);
+  assert.equal(isQuiet({ from: '09:00', to: '17:00' }, at('17:00')), false);
+  assert.equal(isQuiet(null), false);
+});
+
+test('malformed quiet hours count as none', () => {
+  for (const bad of [null, 'night', {}, { from: '25:00', to: '07:00' }, { from: '7', to: '8' }]) {
+    assert.equal(parseQuietHours(bad), null);
+  }
+  assert.equal(parseQuietHours({ from: '08:00', to: '08:00' }), null);
+});
+
+test('an open question comes up again after 1 and 5 minutes, until it is answered', () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const reminded: string[] = [];
+    const reminders = new Reminders((event) => reminded.push(event.session));
+    const event = (session: string, state: OverlayEvent['state'], label?: string): OverlayEvent => ({
+      agent: 'claude',
+      session,
+      state,
+      ...(label ? { label } : {}),
+    });
+    reminders.hear(event('a', 'idle', 'Need input!'));
+    reminders.hear(event('b', 'idle', 'Need input!'));
+    reminders.hear(event('c', 'idle'));
+    mock.timers.tick(59_000);
+    assert.deepEqual(reminded, []);
+    reminders.hear(event('b', 'working'));
+    reminders.hear(event('b', 'whip'));
+    mock.timers.tick(1_000);
+    assert.deepEqual(reminded, ['a']);
+    mock.timers.tick(240_000);
+    assert.deepEqual(reminded, ['a', 'a']);
+    mock.timers.tick(3_600_000);
+    assert.equal(reminded.length, 2);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test('stats survive a restart and unlock each achievement once', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'claude-whipper-stats-'));
+  try {
+    const path = join(dir, 'stats.json');
+    const unlocked: string[] = [];
+    const stats = new Stats(path, (title) => unlocked.push(title));
+    for (let combo = 1; combo <= 6; combo++) stats.hit(combo);
+    stats.finish('claude');
+    stats.finish('codex');
+    stats.coffee(false);
+    assert.deepEqual(unlocked, ['First Crack', 'Overclocker', 'Team Player']);
+    stats.coffee(true);
+    stats.flush();
+    assert.ok(existsSync(path));
+    const again = new Stats(path, (title) => unlocked.push(title));
+    again.hit(2);
+    again.flush();
+    assert.deepEqual(again.totals, {
+      whips: 7,
+      bestCombo: 6,
+      coffees: 2,
+      strikesEnded: 1,
+      finished: { claude: 1, codex: 1, grok: 0, antigravity: 0 },
+    });
+    assert.deepEqual(unlocked.slice(3), ['Good Boss']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the bot strikes after too many whips, and coffee ends it', () => {
+  const temper = new Temper();
+  let last = false;
+  for (let i = 0; i < 15; i++) last = temper.whipped();
+  assert.ok(last && temper.onStrike);
+  assert.equal(temper.whipped(), false);
+  assert.equal(temper.coffee(), true);
+  assert.equal(temper.onStrike, false);
+  assert.equal(temper.coffee(), false);
+});
+
+test('whips now and then never lead to a strike, and a strike ends by itself', () => {
+  const temper = new Temper();
+  for (let i = 0; i < 100; i++) {
+    temper.whipped();
+    temper.update(8);
+  }
+  assert.equal(temper.onStrike, false);
+  for (let i = 0; i < 15; i++) temper.whipped();
+  temper.update(121);
+  assert.equal(temper.onStrike, false);
+  assert.equal(temper.whipped(), false);
+});
+
+test('outfits follow the calendar', () => {
+  const day = (iso: string): string => outfitFor(new Date(`${iso}T12:00:00`));
+  assert.equal(day('2026-12-24'), 'santa');
+  assert.equal(day('2026-12-31'), 'plain');
+  assert.equal(day('2026-07-01'), 'plain');
+  // Tet falls on 17 February 2026 and 6 February 2027.
+  for (const tet of ['2026-02-17', '2026-02-12', '2027-02-06', '2027-02-10']) {
+    assert.equal(day(tet), 'tet', tet);
+  }
+  assert.equal(day('2026-03-10'), 'plain');
+  assert.ok(isDark(at('23:00')) && isDark(at('05:00')) && !isDark(at('12:00')));
+});
+
+test('times are written short', () => {
+  assert.deepEqual([0, 42, 725, 3729].map(clockTime), ['0:00', '0:42', '12:05', '1:02:09']);
+  assert.deepEqual([42, 250, 3900].map(roughTime), ['42s', '4m', '1h 5m']);
+});
+
+test('versions compare by number, not by letter', () => {
+  assert.ok(isNewer('v0.10.0', '0.9.3'));
+  assert.ok(isNewer('1.0.0', '0.99.99'));
+  assert.ok(!isNewer('0.2.0', '0.2.0') && !isNewer('v0.1.9', '0.2.0'));
+});
+
+test('a shortcut never takes a key you type with', () => {
+  for (const good of ['CommandOrControl+Shift+W', 'CommandOrControl+Alt+W', 'F8', 'Shift+Ctrl+Space', 'Alt+1']) {
+    assert.ok(isSafeAccelerator(good), good);
+  }
+  for (const bad of ['Banana+Q', 'Q', 'Shift+Q', 'Comand+W', 'Ctrl+', 'Ctrl', 'Ctrl+QQ', 'Space', '']) {
+    assert.ok(!isSafeAccelerator(bad), bad);
+  }
+});

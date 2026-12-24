@@ -1,11 +1,16 @@
 import { globalShortcut } from 'electron';
+import { isSafeAccelerator } from './accelerator';
 
-export const WHIP_ACCELERATOR = 'CommandOrControl+Shift+W';
+let current = '';
 
-/** Returns false when another app already owns the shortcut. */
-export function registerWhipHotkey(onWhip: () => void): boolean {
-  const ok = globalShortcut.register(WHIP_ACCELERATOR, onWhip);
-  if (!ok) console.warn(`[hotkey] ${WHIP_ACCELERATOR} is taken by another app`);
+/** Replaces the shortcut. Returns false when it is invalid or another app already owns it. */
+export function registerWhipHotkey(accelerator: string, onWhip: () => void): boolean {
+  if (current) globalShortcut.unregister(current);
+  current = '';
+  if (!accelerator) return false;
+  const ok = isSafeAccelerator(accelerator) && globalShortcut.register(accelerator, onWhip);
+  if (ok) current = accelerator;
+  else console.warn(`[hotkey] ${accelerator} is invalid or taken by another app`);
   return ok;
 }
 

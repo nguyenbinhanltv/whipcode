@@ -40,10 +40,16 @@ export class Chatter {
   }
 
   /** The bot has landed back in its chair after the last whip of a series. */
-  recovered(agent: OverlayEvent['agent']): void {
+  recovered(agent: OverlayEvent['agent'], line: 'reply' | 'refuse' = 'reply'): void {
     if (!this.owesReply) return;
     this.owesReply = false;
-    this.speak(agent, 'reply');
+    this.speak(agent, line);
+  }
+
+  /** The bot answers something you just did to it, so this does not wait. */
+  react(agent: OverlayEvent['agent'], line: 'refuse' | 'thanks'): void {
+    this.owesReply = false;
+    this.speak(agent, line);
   }
 
   /** A session reports in. */

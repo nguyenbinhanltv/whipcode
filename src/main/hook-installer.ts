@@ -1,0 +1,179 @@
+import { copyFileSync, existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import claudeHooks from '../../claude-hooks-snippet.json';
+import antigravityHooks from '../../hooks/antigravity.json';
+import codexHooks from '../../hooks/codex.json';
+import grokHooks from '../../hooks/grok.json';
+import type { Agent } from '../shared/types';
+import { writeJson } from './json-file';
+import { DEFAULT_PORT } from './store';
+
+type Json = Record<string, unknown>;
+
+/**
+ * `missing`: the agent is not on this computer. `outdated`: our hooks are there, but from another
+ * version or for another port. `broken`: the file is not valid JSON, so we keep our hands off it.
+ */
+export type HookStatus = 'missing' | 'off' | 'on' | 'outdated' | 'broken';
+
+interface Target {
+  name: string;
+  /** The agent's own folder; without it the agent is not installed. */
+  home: string[];
+  /** Overrides `home` when set, as in the agent itself. */
+  homeVariable?: string;
+  file: string[];
+  hooks: Json;
+}
+
+export const TARGETS: Record<Agent, Target> = {
+  claude: {
+    name: 'Claude Code',
+    home: ['.claude'],
+    homeVariable: 'CLAUDE_CONFIG_DIR',
+    file: ['settings.json'],
+    hooks: claudeHooks,
+  },
+  codex: {
+    name: 'Codex',
+    home: ['.codex'],
+    homeVariable: 'CODEX_HOME',
+    file: ['hooks.json'],
+    hooks: codexHooks,
+  },
+  grok: { name: 'Grok Build', home: ['.grok'], file: ['hooks', 'claude-whipper.json'], hooks: grokHooks },
+  antigravity: {
+    name: 'Antigravity',
+    home: ['.gemini'],
+    file: ['config', 'hooks.json'],
+    hooks: antigravityHooks,
+  },
+};
+
+const isObject = (value: unknown): value is Json =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** Adds, updates and removes our entries in the agents' hook files, and nothing else. */
+export class HookInstaller {
+  constructor(
+    private readonly port: number,
+    private readonly userHome = homedir(),
+    private readonly env: NodeJS.ProcessEnv = process.env,
+  ) {}
+
+  path(agent: Agent): string {
+    return join(this.folder(agent), ...TARGETS[agent].file);
+  }
+
+  status(agent: Agent): HookStatus {
+    if (!existsSync(this.folder(agent))) return 'missing';
+    let current: Json;
+    try {
+      current = this.read(agent).data;
+    } catch {
+      return 'broken';
+    }
+    const rest = this.without(agent, current);
+    if (isDeepStrictEqual(rest, current)) return 'off';
+    return isDeepStrictEqual(this.merged(agent, rest), current) ? 'on' : 'outdated';
+  }
+
+  /** Returns the path of the backup, or null when there was no file to back up. */
+  install(agent: Agent): string | null {
+    const { data, raw } = this.read(agent);
+    return this.write(agent, this.merged(agent, this.without(agent, data)), raw);
+  }
+
+  uninstall(agent: Agent): string | null {
+    const { data, raw } = this.read(agent);
+    return this.write(agent, this.without(agent, data), raw);
+  }
+
+  private folder(agent: Agent): string {
+    const { home, homeVariable } = TARGETS[agent];
+    return (homeVariable && this.env[homeVariable]) || join(this.userHome, ...home);
+  }
+
+  /** Throws when the file exists but is not a JSON object. */
+  private read(agent: Agent): { data: Json; raw: string | null } {
+    const path = this.path(agent);
+    if (!existsSync(path)) return { data: {}, raw: null };
+    const raw = readFileSync(path, 'utf8');
+    const data: unknown = raw.trim() === '' ? {} : JSON.parse(raw);
+    if (!isObject(data)) throw new Error(`${path} does not hold a JSON object`);
+    return { data, raw };
+  }
+
+  /** Our hook file with the port that is really in use. */
+  private ours(agent: Agent): Json {
+    const text = JSON.stringify(TARGETS[agent].hooks);
+    return JSON.parse(text.replaceAll(`127.0.0.1:${DEFAULT_PORT}/`, `127.0.0.1:${this.port}/`)) as Json;
+  }
+
+  private isOurs(agent: Agent, entry: unknown): boolean {
+    const command = isObject(entry) ? entry['command'] : undefined;
+    if (typeof command !== 'string') return false;
+    // `/event` was used before each agent had an address of its own.
+    return (
+      new RegExp(`//127\\.0\\.0\\.1:\\d+/hook/${agent}\\b`).test(command) ||
+      [DEFAULT_PORT, this.port].some((port) => command.includes(`//127.0.0.1:${port}/event`))
+    );
+  }
+
+  /** `data` without our commands, and without the groups, lists and sections that leaves empty. */
+  private without(agent: Agent, data: Json): Json {
+    const clean = (value: unknown): unknown => {
+      if (Array.isArray(value)) {
+        const kept = value.filter((entry) => !this.isOurs(agent, entry)).map(clean);
+        return kept.filter((entry, i) => !(isEmptied(entry) && !isEmptied(value[i])));
+      }
+      if (!isObject(value)) return value;
+      return Object.fromEntries(
+        Object.entries(value)
+          .map(([key, child]) => [key, child, clean(child)] as const)
+          .filter(([, before, after]) => !(isHollow(after) && !isHollow(before)))
+          .map(([key, , after]) => [key, after]),
+      );
+    };
+    return clean(data) as Json;
+  }
+
+  private merged(agent: Agent, data: Json): Json {
+    const merge = (into: unknown, from: unknown): unknown => {
+      if (Array.isArray(into) && Array.isArray(from)) return [...into, ...from];
+      if (isObject(into) && isObject(from)) {
+        const result = { ...into };
+        for (const [key, value] of Object.entries(from)) {
+          result[key] = key in into ? merge(into[key], value) : value;
+        }
+        return result;
+      }
+      return from;
+    };
+    return merge(data, this.ours(agent)) as Json;
+  }
+
+  private write(agent: Agent, data: Json, raw: string | null): string | null {
+    const path = this.path(agent);
+    if (raw === null) {
+      writeJson(path, data, 0o600);
+      return null;
+    }
+    // Dotfile managers link these files, so write to where the link points.
+    const real = realpathSync(path);
+    const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 14);
+    const backup = join(dirname(path), `${TARGETS[agent].file.at(-1)}.backup-${stamp}`);
+    copyFileSync(real, backup);
+    writeJson(real, data, statSync(real).mode & 0o777, /^([ \t]+)"/m.exec(raw)?.[1] ?? 2);
+    return backup;
+  }
+}
+
+const isHollow = (value: unknown): boolean =>
+  Array.isArray(value) ? value.length === 0 : isObject(value) && Object.keys(value).length === 0;
+
+/** A matcher group whose list of commands is gone. */
+const isEmptied = (value: unknown): boolean =>
+  isObject(value) && !('command' in value) && !('hooks' in value && !isHollow(value['hooks']));

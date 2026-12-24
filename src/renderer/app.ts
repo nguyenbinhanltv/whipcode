@@ -2,21 +2,24 @@ import {
   AGENTS,
   MIN_SCENE_WIDTH,
   SCENE_HEIGHT,
-  SCENE_SCALE,
   type Agent,
   type OverlayEvent,
-  type SoundSettings,
+  type OverlaySettings,
+  type SpriteSources,
   type WhipperApi,
 } from '../shared/types';
 import { Sfx } from './audio';
-import { Scene } from './scene';
+import { Scene, type Sheets } from './scene';
+import { isDark, outfitFor, type Outfit } from './seasons';
 import {
+  BOT_COLORS,
   BOT_LAYOUT,
   DEV_LAYOUT,
   drawBotSheet,
   drawDevSheet,
   loadSheet,
   type BotAnimation,
+  type DevLook,
   type SpriteSheet,
 } from './sprites';
 
@@ -27,6 +30,13 @@ declare global {
 }
 
 const TOOLBAR_LINGER_MS = 900;
+const SESSIONS_REFRESH_MS = 500;
+/** More than this would not fit next to the bot. */
+const MAX_SESSIONS_LISTED = 7;
+/** How often to look whether it is dark, or another season. */
+const CALENDAR_MS = 60_000;
+/** From the right edge to the left side of the rack, in art pixels. */
+const BOT_SIDE_WIDTH = 86;
 /** How far from a drawn pixel, in art pixels, a click still counts. */
 const HIT_SLOP = 2;
 const HIT_ALPHA = 128;
@@ -44,18 +54,20 @@ const canvas = byId('scene', HTMLCanvasElement);
 const toolbar = byId('toolbar', HTMLDivElement);
 const handle = byId('drag', HTMLButtonElement);
 const muteButton = byId('mute', HTMLButtonElement);
+const sessionList = byId('sessions', HTMLUListElement);
 
 /** Fits the canvas to the window and returns its width in art pixels. */
 function sizeCanvas(): number {
   // Every art pixel must cover a whole number of screen pixels, or fractional display
   // scaling (125%, 175%) makes some wider than others. Round down so the scene fits.
   const dpr = window.devicePixelRatio;
-  const scale = Math.max(1, Math.floor(SCENE_SCALE * dpr)) / dpr;
+  const scale = Math.max(1, Math.floor((window.innerHeight / SCENE_HEIGHT) * dpr)) / dpr;
   const width = Math.max(MIN_SCENE_WIDTH, Math.floor(window.innerWidth / scale));
   canvas.width = width;
   canvas.height = SCENE_HEIGHT;
   canvas.style.width = `${width * scale}px`;
   canvas.style.height = `${SCENE_HEIGHT * scale}px`;
+  sessionList.style.right = `${BOT_SIDE_WIDTH * scale}px`;
   return width;
 }
 
@@ -114,7 +126,12 @@ function overScene(ctx: CanvasRenderingContext2D, clientX: number, clientY: numb
 }
 
 /** Click-through, hover toolbar and dragging. */
-function wireMouse(ctx: CanvasRenderingContext2D, onWhip: () => void): void {
+function wireMouse(
+  ctx: CanvasRenderingContext2D,
+  scene: Scene,
+  onWhip: () => void,
+  onCoffee: () => void,
+): void {
   const api = window.whipper;
   let interactive = false;
   let dragging = false;
@@ -126,13 +143,38 @@ function wireMouse(ctx: CanvasRenderingContext2D, onWhip: () => void): void {
     api.setInteractive(next);
     document.body.classList.toggle('hot', next);
   };
+  const listSessions = (): void => {
+    const show = toolbar.classList.contains('visible') && !toolbar.classList.contains('at-dev');
+    const { sessions } = scene;
+    sessionList.classList.toggle('visible', show && sessions.length > 0);
+    if (!show) return;
+    const items = sessions.slice(0, MAX_SESSIONS_LISTED).map(({ agent, name, text }) => {
+      const item = document.createElement('li');
+      const dot = document.createElement('i');
+      dot.style.background = BOT_COLORS[agent].light;
+      item.append(dot, `${name}: ${text}`);
+      return item;
+    });
+    const hidden = sessions.length - items.length;
+    if (hidden > 0) {
+      const more = document.createElement('li');
+      more.textContent = `and ${hidden} more`;
+      items.push(more);
+    }
+    sessionList.replaceChildren(...items);
+  };
+  window.setInterval(listSessions, SESSIONS_REFRESH_MS);
   const showToolbar = (): void => {
     window.clearTimeout(hideTimer);
     toolbar.classList.add('visible');
+    listSessions();
   };
   const hideToolbarSoon = (): void => {
     window.clearTimeout(hideTimer);
-    hideTimer = window.setTimeout(() => toolbar.classList.remove('visible'), TOOLBAR_LINGER_MS);
+    hideTimer = window.setTimeout(() => {
+      toolbar.classList.remove('visible');
+      listSessions();
+    }, TOOLBAR_LINGER_MS);
   };
   const overToolbar = (event: MouseEvent): boolean =>
     toolbar.classList.contains('visible') &&
@@ -181,13 +223,31 @@ function wireMouse(ctx: CanvasRenderingContext2D, onWhip: () => void): void {
   });
 
   byId('whip', HTMLButtonElement).addEventListener('click', onWhip);
+  byId('coffee', HTMLButtonElement).addEventListener('click', onCoffee);
   muteButton.addEventListener('click', () => api.toggleMute());
   byId('hide', HTMLButtonElement).addEventListener('click', () => {
     toolbar.classList.remove('visible');
     setInteractive(false);
     api.hide();
   });
-  document.addEventListener('contextmenu', (event) => event.preventDefault());
+  document.addEventListener('contextmenu', (event) => {
+    event.preventDefault();
+    const onBot = event.target === canvas && event.clientX > window.innerWidth / 2;
+    if (onBot && overScene(ctx, event.clientX, event.clientY)) onCoffee();
+  });
+}
+
+async function loadSheets(sources: SpriteSources, look: DevLook): Promise<Sheets> {
+  const bots = await Promise.all(
+    AGENTS.map(async (agent) => [
+      agent,
+      await loadSheet(sources[agent], BOT_LAYOUT, () => drawBotSheet(agent, look.outfit)),
+    ]),
+  );
+  return {
+    dev: await loadSheet(sources.dev, DEV_LAYOUT, () => drawDevSheet(look)),
+    bots: Object.fromEntries(bots) as Record<Agent, SpriteSheet<BotAnimation>>,
+  };
 }
 
 async function start(): Promise<void> {
@@ -198,29 +258,48 @@ async function start(): Promise<void> {
   const early: OverlayEvent[] = [];
   let deliver = (event: OverlayEvent): void => void early.push(event);
   api.onEvent((event) => deliver(event));
-  const applySound = (sound: SoundSettings): void => {
-    sfx.configure(sound);
-    const { muted } = sound;
+  const showSound = (next: OverlaySettings): void => {
+    sfx.configure(next);
+    const { muted } = next;
     muteButton.classList.toggle('off', muted);
     const title = muted ? 'Unmute' : 'Mute';
     muteButton.title = title;
     muteButton.setAttribute('aria-label', title);
   };
-  api.onSound(applySound);
+  let latest: OverlaySettings | null = null;
+  let applySettings = (next: OverlaySettings): void => void (latest = next);
+  api.onSettings((next) => applySettings(next));
 
-  const { sound, sprites, lastEvents } = await api.init();
-  applySound(sound);
-  const dev = await loadSheet(sprites.dev, DEV_LAYOUT, drawDevSheet);
-  const bots = Object.fromEntries(
-    await Promise.all(
-      AGENTS.map(async (agent) => [
-        agent,
-        await loadSheet(sprites[agent], BOT_LAYOUT, () => drawBotSheet(agent)),
-      ]),
-    ),
-  ) as Record<Agent, SpriteSheet<BotAnimation>>;
+  const { settings, sprites, lastEvents } = await api.init();
+  let current = latest ?? settings;
+  showSound(current);
+  let outfit: Outfit = outfitFor(new Date());
+  const look = (): DevLook => ({ outfit, handle: current.weapon === 'whip' });
+  const scene = new Scene(await loadSheets(sprites, look()), sfx, {
+    hit: (combo) => api.recordHit(combo),
+    coffee: (endedStrike) => api.recordCoffee(endedStrike),
+  });
+  const dress = async (): Promise<void> => {
+    scene.weapon = current.weapon;
+    scene.outfit = outfit;
+    scene.dark = isDark(new Date());
+    scene.dress(await loadSheets(sprites, look()));
+  };
+  await dress();
+  applySettings = (next) => {
+    const rearmed = next.weapon !== current.weapon;
+    current = next;
+    showSound(next);
+    if (rearmed) void dress();
+  };
+  window.setInterval(() => {
+    const now = new Date();
+    scene.dark = isDark(now);
+    if (outfitFor(now) === outfit) return;
+    outfit = outfitFor(now);
+    void dress();
+  }, CALENDAR_MS);
 
-  const scene = new Scene(dev, bots, sfx);
   const resize = (): void => scene.resize(sizeCanvas());
   resize();
   window.addEventListener('resize', resize);
@@ -232,7 +311,23 @@ async function start(): Promise<void> {
   };
   lastEvents.forEach((event) => scene.restore(event));
   early.forEach(deliver);
-  wireMouse(ctx, () => deliver({ agent: 'claude', session: '', state: 'whip' }));
+  api.onReminder((event) => {
+    scene.remind(event);
+    wake();
+  });
+  api.onAchievement((title) => {
+    scene.celebrate(title);
+    wake();
+  });
+  wireMouse(
+    ctx,
+    scene,
+    () => deliver({ agent: 'claude', session: '', state: 'whip' }),
+    () => {
+      scene.coffee();
+      wake();
+    },
+  );
 }
 
 start().catch((error: unknown) => console.error('[renderer] startup failed:', error));

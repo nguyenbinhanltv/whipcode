@@ -1,5 +1,17 @@
 {
   "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 --data-binary @- http://127.0.0.1:4789/hook/claude >/dev/null 2>&1 || true",
+            "async": true,
+            "timeout": 5
+          }
+        ]
+      }
+    ],
     "PreToolUse": [
       {
         "hooks": [
@@ -60,7 +72,43 @@
         ]
       }
     ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 --data-binary @- http://127.0.0.1:4789/hook/claude >/dev/null 2>&1 || true",
+            "async": true,
+            "timeout": 5
+          }
+        ]
+      }
+    ],
     "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 --data-binary @- http://127.0.0.1:4789/hook/claude >/dev/null 2>&1 || true",
+            "async": true,
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -n \"$GROK_HOOK_EVENT\" ] || curl -s -m 1 --data-binary @- http://127.0.0.1:4789/hook/claude >/dev/null 2>&1 || true",
+            "async": true,
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostCompact": [
       {
         "hooks": [
           {

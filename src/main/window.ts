@@ -1,9 +1,8 @@
 import { join } from 'node:path';
 import { BrowserWindow, screen, type Display, type Point, type Rectangle } from 'electron';
-import { SCENE_HEIGHT, SCENE_SCALE } from '../shared/types';
+import { SCENE_HEIGHT, SCENE_SCALES } from '../shared/types';
 import type { Store } from './store';
 
-const HEIGHT = SCENE_HEIGHT * SCENE_SCALE;
 const MARGIN = 12;
 
 /**
@@ -48,6 +47,7 @@ export class OverlayWindow {
     });
 
     this.applyAlwaysOnTop();
+    this.applyLook();
     if (mac) {
       this.win.setVisibleOnAllWorkspaces(true, {
         visibleOnFullScreen: true,
@@ -101,6 +101,24 @@ export class OverlayWindow {
     this.win.setAlwaysOnTop(this.store.get('alwaysOnTop'), 'screen-saver');
   }
 
+  /** Opacity and whether screen recordings can see the overlay. */
+  applyLook(): void {
+    this.win.setOpacity(this.store.get('opacity') / 100);
+    this.win.setContentProtection(this.store.get('hideFromCapture'));
+  }
+
+  /** Grows or shrinks upwards, so the characters stay on the line they stand on. */
+  applySize(): void {
+    const { x, y, height } = this.win.getBounds();
+    const top = y + height - this.height;
+    this.win.setBounds(stripOn(screen.getDisplayMatching(this.win.getBounds()), top, this.height));
+    if (this.store.get('position')) this.store.set('position', { x, y: this.win.getBounds().y });
+  }
+
+  private get height(): number {
+    return SCENE_HEIGHT * SCENE_SCALES[this.store.get('size')];
+  }
+
   resetPosition(): void {
     this.store.set('position', null);
     this.win.setBounds(this.homeBounds());
@@ -116,7 +134,7 @@ export class OverlayWindow {
     const cursor = screen.getCursorScreenPoint();
     const display = screen.getDisplayNearestPoint(cursor);
     // Always pass the size: setPosition alone drifts on Windows with fractional scaling.
-    this.win.setBounds(stripOn(display, cursor.y - this.grab));
+    this.win.setBounds(stripOn(display, cursor.y - this.grab, this.height));
   }
 
   dragEnd(): void {
@@ -131,10 +149,10 @@ export class OverlayWindow {
   private homeBounds(): Rectangle {
     const saved = this.store.get('position');
     const display = saved && screen.getAllDisplays().find(({ bounds }) => contains(bounds, saved));
-    if (saved && display) return stripOn(display, saved.y);
+    if (saved && display) return stripOn(display, saved.y, this.height);
     const primary = screen.getPrimaryDisplay();
     const { y, height } = primary.workArea;
-    return stripOn(primary, y + height - HEIGHT - MARGIN);
+    return stripOn(primary, y + height - this.height - MARGIN, this.height);
   }
 }
 
@@ -143,12 +161,12 @@ function contains(area: Rectangle, { x, y }: Point): boolean {
 }
 
 /** Edge to edge between any side docks, and never above or below the display. */
-function stripOn({ bounds, workArea }: Display, y: number): Rectangle {
-  const lowest = bounds.y + bounds.height - HEIGHT;
+function stripOn({ bounds, workArea }: Display, y: number, height: number): Rectangle {
+  const lowest = bounds.y + bounds.height - height;
   return {
     x: workArea.x,
     y: Math.round(Math.max(bounds.y, Math.min(y, lowest))),
     width: workArea.width,
-    height: HEIGHT,
+    height,
   };
 }

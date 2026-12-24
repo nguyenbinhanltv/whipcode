@@ -1,11 +1,28 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
-import { VOLUMES, type SoundSettings } from '../shared/types';
+import { readFileSync } from 'node:fs';
+import {
+  SCENE_SCALES,
+  VOLUMES,
+  WEAPONS,
+  type OverlaySettings,
+  type Size,
+} from '../shared/types';
+import { writeJson } from './json-file';
+import { parseQuietHours, type QuietHours } from './quiet-hours';
 
 export const DEFAULT_PORT = 4789;
+export const DEFAULT_HOTKEY = 'CommandOrControl+Shift+W';
+export const OPACITIES = [100, 75, 50] as const;
+export const SIZES = Object.keys(SCENE_SCALES) as Size[];
 
-export interface StoreData extends SoundSettings {
+export interface StoreData extends Omit<OverlaySettings, 'quiet'> {
   port: number;
+  /** An Electron accelerator, or empty for none. */
+  hotkey: string;
+  quietHours: QuietHours | null;
+  size: Size;
+  /** Percent. */
+  opacity: number;
+  hideFromCapture: boolean;
   alwaysOnTop: boolean;
   /** Top-left corner of the overlay, or null while it sits at the bottom of the main display. */
   position: { x: number; y: number } | null;
@@ -17,6 +34,12 @@ const DEFAULTS: StoreData = {
   volume: 'medium',
   voice: true,
   typing: false,
+  weapon: 'whip',
+  hotkey: DEFAULT_HOTKEY,
+  quietHours: null,
+  size: 'medium',
+  opacity: 100,
+  hideFromCapture: false,
   alwaysOnTop: true,
   position: null,
 };
@@ -25,21 +48,35 @@ export function isValidPort(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 65535;
 }
 
+const oneOf = <T>(options: readonly T[], value: unknown, fallback: T): T =>
+  options.find((option) => option === value) ?? fallback;
+
 /** Keeps every well-formed field and falls back to the default for the rest. */
 function parse(raw: unknown): StoreData {
   if (typeof raw !== 'object' || raw === null) return { ...DEFAULTS };
   const data = raw as Record<string, unknown>;
   const position = data['position'] as { x?: unknown; y?: unknown } | null | undefined;
-  const flag = (key: 'muted' | 'voice' | 'typing' | 'alwaysOnTop'): boolean => {
+  const flag = (
+    key: 'muted' | 'voice' | 'typing' | 'alwaysOnTop' | 'hideFromCapture',
+  ): boolean => {
     const value = data[key];
     return typeof value === 'boolean' ? value : DEFAULTS[key];
   };
   return {
     port: isValidPort(data['port']) ? data['port'] : DEFAULTS.port,
     muted: flag('muted'),
-    volume: VOLUMES.find((volume) => volume === data['volume']) ?? DEFAULTS.volume,
+    volume: oneOf(VOLUMES, data['volume'], DEFAULTS.volume),
     voice: flag('voice'),
     typing: flag('typing'),
+    weapon: oneOf(WEAPONS, data['weapon'], DEFAULTS.weapon),
+    hotkey: typeof data['hotkey'] === 'string' ? data['hotkey'].slice(0, 60) : DEFAULTS.hotkey,
+    quietHours: parseQuietHours(data['quietHours']),
+    size: oneOf(SIZES, data['size'], DEFAULTS.size),
+    opacity:
+      typeof data['opacity'] === 'number' && data['opacity'] >= 20 && data['opacity'] <= 100
+        ? Math.round(data['opacity'])
+        : DEFAULTS.opacity,
+    hideFromCapture: flag('hideFromCapture'),
     alwaysOnTop: flag('alwaysOnTop'),
     position:
       position && Number.isFinite(position.x) && Number.isFinite(position.y)
@@ -48,7 +85,7 @@ function parse(raw: unknown): StoreData {
   };
 }
 
-/** Small JSON settings file. Writes are atomic so a crash cannot leave half a file. */
+/** Small JSON settings file. */
 export class Store {
   private data: StoreData;
 
@@ -66,6 +103,10 @@ export class Store {
     }
   }
 
+  get all(): StoreData {
+    return this.data;
+  }
+
   get<K extends keyof StoreData>(key: K): StoreData[K] {
     return this.data[key];
   }
@@ -80,11 +121,8 @@ export class Store {
   }
 
   private write(): void {
-    const tmp = `${this.path}.tmp`;
     try {
-      mkdirSync(dirname(this.path), { recursive: true });
-      writeFileSync(tmp, `${JSON.stringify(this.data, null, 2)}\n`);
-      renameSync(tmp, this.path);
+      writeJson(this.path, this.data);
     } catch (error) {
       console.warn('[store] could not save config:', error);
     }

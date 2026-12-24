@@ -1,0 +1,246 @@
+import type { Activity, Weapon } from '../shared/types';
+import type { AgentStatus } from './agents';
+import { drawSmallText, smallTextWidth } from './font';
+import { BOT_COLORS } from './sprites';
+
+/** Small things around the characters. Like them, all of it is drawn in code. */
+
+const INK = '#1d1a26';
+
+type Ctx = CanvasRenderingContext2D;
+
+function box(ctx: Ctx, x: number, y: number, w: number, h: number, color: string): void {
+  ctx.fillStyle = color;
+  ctx.fillRect(x, y, w, h);
+}
+
+type Bitmap = readonly string[];
+type Palette = Record<string, string>;
+
+/** A bitmap turned by quarter turns, so its pixels stay square. */
+function turned(rows: Bitmap, quarters: number): Bitmap {
+  let result = rows;
+  for (let i = 0; i < ((quarters % 4) + 4) % 4; i++) {
+    const source = result;
+    result = Array.from({ length: source[0]?.length ?? 0 }, (_, x) =>
+      Array.from({ length: source.length }, (_, y) => source[source.length - 1 - y]?.[x] ?? '.').join(''),
+    );
+  }
+  return result;
+}
+
+/** Plots a bitmap centred on a point, with a dark edge that shows on any wallpaper. */
+function plot(ctx: Ctx, rows: Bitmap, palette: Palette, cx: number, cy: number): void {
+  const left = Math.round(cx - (rows[0]?.length ?? 0) / 2);
+  const top = Math.round(cy - rows.length / 2);
+  for (const edge of [true, false]) {
+    rows.forEach((row, dy) => {
+      [...row].forEach((key, dx) => {
+        const color = palette[key];
+        if (!color) return;
+        if (edge) {
+          box(ctx, left + dx - 1, top + dy, 3, 1, INK);
+          box(ctx, left + dx, top + dy - 1, 1, 3, INK);
+        } else {
+          box(ctx, left + dx, top + dy, 1, 1, color);
+        }
+      });
+    });
+  }
+}
+
+// -- Weapons -------------------------------------------------------------------
+
+type Thrown = Exclude<Weapon, 'whip'>;
+
+const WEAPON_ART: Record<Thrown, { rows: Bitmap; palette: Palette }> = {
+  feather: {
+    rows: [
+      '...........www...',
+      '.......wwwwwwww..',
+      '....wwwwwwqwwwww.',
+      '..wwwwqqqqwwwww..',
+      'qqqqqqwwwwwww....',
+      '....wwwwwww......',
+    ],
+    palette: { w: '#fff8f0', q: '#c9a3d8' },
+  },
+  keyboard: {
+    rows: [
+      'gggggggggggggggggg',
+      'gkgkgkgkgkgkgkgkrg',
+      'gggggggggggggggggg',
+      'gkgkgkgkgkgkgkgkgg',
+      'gggggggggggggggggg',
+      'ggkgkkkkkkkkkgkggg',
+      'gggggggggggggggggg',
+    ],
+    palette: { g: '#5a6078', k: '#d8dcea', r: '#ff6b4a' },
+  },
+  fish: {
+    rows: [
+      '......bbbbb......',
+      'b...bbbbbbbbbb...',
+      'bb.bbbbbbbbbbbbb.',
+      '.bbbbbbbbbbbbewbb',
+      'bb.sssssssssssss.',
+      'b...ssssssssss...',
+      '......sssss......',
+    ],
+    palette: { b: '#5b8fb9', s: '#d5e6f0', e: '#2b2130', w: '#ffffff' },
+  },
+};
+
+/** `turns` counts quarter turns; a weapon at rest has none. */
+export function drawWeapon(ctx: Ctx, weapon: Thrown, x: number, y: number, turns = 0): void {
+  const { rows, palette } = WEAPON_ART[weapon];
+  plot(ctx, turned(rows, turns), palette, x, y);
+}
+
+// -- What the bot holds --------------------------------------------------------
+
+const MAGNIFIER: Bitmap = [
+  '..hhhhh....',
+  '.hgggggh...',
+  'hgwwggggh..',
+  'hgwgggggh..',
+  'hgggggggh..',
+  'hgggggggh..',
+  '.hgggggh...',
+  '..hhhhhnn..',
+  '.......nnn.',
+  '........nnn',
+  '.........nn',
+];
+
+/** A globe whose land drifts sideways, which reads as turning. */
+function drawGlobe(ctx: Ctx, x: number, y: number, time: number): void {
+  const radius = 7;
+  const land = ['..##...###....#.', '.####..####..##.', '.###....###.....', '..##.....##..##.'];
+  const shift = Math.floor(time * 6);
+  for (let dy = -radius - 1; dy <= radius + 1; dy++) {
+    for (let dx = -radius - 1; dx <= radius + 1; dx++) {
+      const distance = Math.hypot(dx, dy);
+      if (distance > radius + 1) continue;
+      const row = land[Math.floor((dy + radius) / 4)] ?? '';
+      const isLand = row[(((dx + shift) % row.length) + row.length) % row.length] === '#';
+      const color = distance > radius ? INK : isLand ? '#5ad19a' : dx < -2 && dy < -2 ? '#9fd4ff' : '#4da3ff';
+      box(ctx, x + dx, y + dy, 1, 1, color);
+    }
+  }
+}
+
+export function drawActivity(ctx: Ctx, activity: Activity, time: number): void {
+  if (activity === 'web') {
+    drawGlobe(ctx, 86, 59 + Math.round(Math.sin(time * 2.4)), time);
+    return;
+  }
+  // Sweeps along the lines of whatever the bot is reading.
+  const x = 124 + Math.round(Math.sin(time * 1.9) * 9);
+  const y = 66 + Math.round(Math.sin(time * 3.8) * 2);
+  plot(ctx, MAGNIFIER, { h: '#ffd166', g: 'rgba(190, 228, 255, 0.55)', w: '#ffffff', n: '#8a5529' }, x, y);
+}
+
+/** The bot's demands, on a stick next to it. */
+export function drawStrikeSign(ctx: Ctx, time: number): void {
+  const tilt = Math.floor(time * 2) % 2;
+  const text = 'STRIKE!';
+  const width = smallTextWidth(text) + 8;
+  const left = 104 - width;
+  const top = 44 + tilt;
+  box(ctx, 97, top + 9, 4, 27, INK);
+  box(ctx, 98, top + 9, 2, 26, '#c98d5e');
+  box(ctx, left - 1, top - 1, width + 2, 13, INK);
+  box(ctx, left, top, width, 11, '#fff8f0');
+  drawSmallText(ctx, text, left + 4, top + 3, '#e02b3c');
+  // The throbbing vein of comic-book anger.
+  const vein = ['.#.#.', '##.##', '.....', '##.##', '.#.#.'];
+  if (tilt === 0) plot(ctx, vein, { '#': '#e02b3c' }, 141, 49);
+}
+
+/** A cup on the corner of the desk; the scene adds the steam. */
+export function drawMug(ctx: Ctx): void {
+  box(ctx, 96, 71, 9, 9, INK);
+  box(ctx, 105, 73, 3, 5, INK);
+  box(ctx, 97, 72, 7, 7, '#ffffff');
+  box(ctx, 97, 72, 7, 1, '#5b3a22');
+  box(ctx, 105, 74, 1, 3, '#ffffff');
+  box(ctx, 99, 74, 3, 3, '#e02b3c');
+}
+
+export function drawLamp(ctx: Ctx): void {
+  for (const [inset, alpha] of [
+    [0, 0.08],
+    [4, 0.1],
+    [8, 0.12],
+  ] as const) {
+    for (let row = 0; row < 18; row++) {
+      const half = Math.max(0, Math.round(4 + row * 0.9) - inset);
+      box(ctx, 146 - half, 62 + row, half * 2, 1, `rgba(255, 224, 138, ${alpha})`);
+    }
+  }
+  box(ctx, 151, 57, 3, 22, INK);
+  box(ctx, 152, 58, 1, 21, '#9aa0b0');
+  box(ctx, 148, 77, 9, 3, INK);
+  box(ctx, 149, 78, 7, 1, '#9aa0b0');
+  box(ctx, 141, 55, 12, 7, INK);
+  box(ctx, 142, 56, 10, 4, '#e02b3c');
+  box(ctx, 142, 60, 10, 1, '#ffe9a8');
+}
+
+/** A little yellow blossom for Tet, in a pot where the lamp would stand. */
+export function drawBlossom(ctx: Ctx): void {
+  plot(
+    ctx,
+    [
+      '..y....y.',
+      '.yry..yry',
+      '..y.b..y.',
+      'y...b.b..',
+      'ry.b.b...',
+      'y.b.b..y.',
+      '...b..yry',
+      '...bbb.y.',
+      '...b.....',
+      '..ppppp..',
+      '..ppppp..',
+      '...ppp...',
+    ],
+    { y: '#ffd166', r: '#ff8a3d', b: '#8a5529', p: '#c8202f' },
+    151,
+    73,
+  );
+}
+
+// -- Session lights ------------------------------------------------------------
+
+export const RACK = { x: 78, y: 68, width: 13, height: 28, lights: 12 } as const;
+
+/** A small server rack with one light per session. */
+export function drawRack(ctx: Ctx, sessions: readonly AgentStatus[], time: number): void {
+  const { x, y, width, height, lights } = RACK;
+  box(ctx, x - 1, y - 1, width + 2, height + 2, INK);
+  box(ctx, x, y, width, height, '#454b60');
+  box(ctx, x, y, width, 1, '#6a7189');
+  for (let i = 0; i < lights; i++) {
+    const left = x + 2 + (i % 2) * 5;
+    const top = y + 3 + Math.floor(i / 2) * 4;
+    const session = sessions[i];
+    box(ctx, left, top, 4, 3, '#2a2e3d');
+    if (session) box(ctx, left, top, 4, 3, lightColor(session, time, i));
+  }
+}
+
+function lightColor({ agent, state }: AgentStatus, time: number, index: number): string {
+  const { light, body } = BOT_COLORS[agent];
+  switch (state) {
+    case 'idle': // Waiting for you.
+      return Math.floor(time * 5) % 2 === 0 ? '#ffffff' : '#ffd166';
+    case 'error':
+      return '#ff4d4d';
+    case 'done':
+      return '#5ad19a';
+    case 'working':
+      return Math.floor(time * 2 + index * 0.7) % 2 === 0 ? light : body;
+  }
+}

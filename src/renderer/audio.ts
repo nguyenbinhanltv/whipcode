@@ -1,5 +1,5 @@
 /** Every sound is synthesised on the fly; the app ships no audio files. */
-import type { Agent, SoundSettings, Volume } from '../shared/types';
+import type { Agent, OverlaySettings, Volume, Weapon } from '../shared/types';
 import {
   VOICES,
   phraseSeconds,
@@ -136,6 +136,72 @@ export function scheduleYelp(
   tone.stop(at + 0.19);
 }
 
+/** A keyboard hitting its target: a thud, then keys raining down. */
+export function scheduleClatter(ctx: BaseAudioContext, out: AudioNode, at: number): void {
+  const thud = ctx.createOscillator();
+  thud.frequency.setValueAtTime(190, at);
+  thud.frequency.exponentialRampToValueAtTime(60, at + 0.1);
+  thud.connect(envelope(ctx, at, 0.002, 0.8, 0.12)).connect(out);
+  thud.start(at);
+  thud.stop(at + 0.14);
+  for (let i = 0; i < 9; i++) {
+    const start = at + i * 0.022 + Math.random() * 0.012;
+    const key = noise(ctx, 0.04);
+    const band = ctx.createBiquadFilter();
+    band.type = 'bandpass';
+    band.Q.value = 2.5;
+    band.frequency.value = 1500 + Math.random() * 2600;
+    key
+      .connect(band)
+      .connect(envelope(ctx, start, 0.001, 1.6 - i * 0.12, 0.03))
+      .connect(out);
+    key.start(start);
+    key.stop(start + 0.04);
+  }
+}
+
+/** A wet slap with a wobble after it. */
+export function scheduleSlap(ctx: BaseAudioContext, out: AudioNode, at: number): void {
+  const splat = noise(ctx, 0.2);
+  const dull = ctx.createBiquadFilter();
+  dull.type = 'lowpass';
+  dull.frequency.setValueAtTime(3200, at);
+  dull.frequency.exponentialRampToValueAtTime(300, at + 0.12);
+  splat
+    .connect(dull)
+    .connect(envelope(ctx, at, 0.001, 0.8, 0.13))
+    .connect(out);
+  splat.start(at);
+  splat.stop(at + 0.2);
+  const wobble = ctx.createOscillator();
+  wobble.frequency.setValueAtTime(420, at + 0.02);
+  for (let i = 1; i <= 4; i++) {
+    wobble.frequency.linearRampToValueAtTime(i % 2 ? 180 : 330 - i * 30, at + 0.02 + i * 0.045);
+  }
+  wobble.connect(envelope(ctx, at + 0.02, 0.005, 0.35, 0.2)).connect(out);
+  wobble.start(at + 0.02);
+  wobble.stop(at + 0.24);
+}
+
+/** Being tickled: a run of quick little chirps. */
+export function scheduleGiggle(
+  ctx: BaseAudioContext,
+  out: AudioNode,
+  at: number,
+  pitch: number,
+): void {
+  for (let i = 0; i < 5; i++) {
+    const start = at + i * 0.07;
+    const tone = ctx.createOscillator();
+    tone.type = 'triangle';
+    tone.frequency.setValueAtTime(pitch * (i % 2 ? 2.1 : 2.5), start);
+    tone.frequency.exponentialRampToValueAtTime(pitch * 1.7, start + 0.05);
+    tone.connect(envelope(ctx, start, 0.004, 0.4, 0.05)).connect(out);
+    tone.start(start);
+    tone.stop(start + 0.06);
+  }
+}
+
 /** One key: a tick of high noise, quiet enough to run for hours. */
 export function scheduleKey(ctx: BaseAudioContext, out: AudioNode, at: number): void {
   const click = noise(ctx, 0.03);
@@ -173,30 +239,50 @@ const COMBO_TOP_STEP = 9;
 const CHIME_GAP_MS = 1000;
 const YELP_GAP_MS = 350;
 
+/** Not all the way to one side, which is unpleasant on headphones. */
+const DEV_SIDE = -0.75;
+const BOT_SIDE = 0.75;
+
 export class Sfx {
-  private settings: SoundSettings = { muted: true, volume: 'medium', voice: false, typing: false };
+  private settings: OverlaySettings = {
+    muted: true,
+    quiet: false,
+    volume: 'medium',
+    voice: false,
+    typing: false,
+    weapon: 'whip',
+  };
+  /** How far left and right the characters sound, 0 (together) to 1 (one per speaker). */
+  spread = 0;
   private ctx: AudioContext | null = null;
   private out: ReturnType<typeof connectOutput> | null = null;
   private suspendTimer = 0;
   private readonly lastPlayed = new Map<string, number>();
 
-  configure(settings: SoundSettings): void {
+  configure(settings: OverlaySettings): void {
     this.settings = settings;
     this.applyVolume();
   }
 
   swoosh(seconds: number): void {
-    this.play((ctx, out) => scheduleSwoosh(ctx, out, ctx.currentTime, seconds));
+    // It travels with the lash, from the dev to the bot.
+    this.play((ctx, out) => scheduleSwoosh(ctx, out, ctx.currentTime, seconds), DEV_SIDE, seconds);
   }
 
-  /** `power` is 0..1. */
-  crack(power: number): void {
-    this.play((ctx, out) => scheduleCrack(ctx, out, ctx.currentTime, power));
-  }
-
-  yelp(agent: Agent): void {
+  /** The weapon lands on the bot, which squeaks or giggles. `power` is 0..1. */
+  hit(weapon: Weapon, power: number, agent: Agent): void {
+    const { pitch } = VOICES[agent];
+    this.play((ctx, out) => {
+      const now = ctx.currentTime;
+      if (weapon === 'whip') scheduleCrack(ctx, out, now, power);
+      else if (weapon === 'keyboard') scheduleClatter(ctx, out, now);
+      else if (weapon === 'fish') scheduleSlap(ctx, out, now);
+    }, BOT_SIDE);
     if (this.tooSoon('yelp', YELP_GAP_MS)) return;
-    this.play((ctx, out) => scheduleYelp(ctx, out, ctx.currentTime + 0.06, VOICES[agent].pitch));
+    this.play((ctx, out) => {
+      if (weapon === 'feather') scheduleGiggle(ctx, out, ctx.currentTime, pitch);
+      else scheduleYelp(ctx, out, ctx.currentTime + 0.06, pitch);
+    }, BOT_SIDE);
   }
 
   /** One note per hit, higher every time. */
@@ -227,6 +313,15 @@ export class Sfx {
     });
   }
 
+  /** An achievement: a short rising chord. */
+  unlock(): void {
+    this.play((ctx, out) => {
+      [784, 988, 1175, 1568].forEach((frequency, i) => {
+        scheduleTap(ctx, out, ctx.currentTime + 0.35 + i * 0.09, frequency, 0.2);
+      });
+    });
+  }
+
   done(): void {
     if (this.tooSoon('done', CHIME_GAP_MS)) return;
     this.play((ctx, out) => {
@@ -244,19 +339,23 @@ export class Sfx {
   }
 
   key(): void {
-    if (this.settings.typing) this.play((ctx, out) => scheduleKey(ctx, out, ctx.currentTime));
+    if (!this.settings.typing) return;
+    this.play((ctx, out) => scheduleKey(ctx, out, ctx.currentTime), BOT_SIDE);
   }
 
   /** Says a line and returns its length in seconds, 0 when nobody can hear it. */
   speak(speaker: Speaker, line: Line): number {
     if (this.silent || !this.settings.voice) return 0;
     const phrase = pickPhrase(line);
-    this.play((ctx, out) => scheduleSpeech(ctx, out, ctx.currentTime, speaker, phrase));
+    this.play(
+      (ctx, out) => scheduleSpeech(ctx, out, ctx.currentTime, speaker, phrase),
+      speaker === 'dev' ? DEV_SIDE : BOT_SIDE,
+    );
     return phraseSeconds(phrase);
   }
 
   private get silent(): boolean {
-    return this.settings.muted || document.hidden;
+    return this.settings.muted || this.settings.quiet || document.hidden;
   }
 
   private tooSoon(name: string, gap: number): boolean {
@@ -268,11 +367,16 @@ export class Sfx {
 
   /** Muting works on the knob too, so it also cuts off what is already playing. */
   private applyVolume(): void {
-    const { muted, volume } = this.settings;
-    if (this.out) this.out.volume.gain.value = muted ? 0 : LOUDNESS[volume];
+    const { muted, quiet, volume } = this.settings;
+    if (this.out) this.out.volume.gain.value = muted || quiet ? 0 : LOUDNESS[volume];
   }
 
-  private play(schedule: (ctx: AudioContext, out: AudioNode) => void): void {
+  /** `side` is -1 (left) to 1 (right). With `crossing`, it moves to the other side in that time. */
+  private play(
+    schedule: (ctx: AudioContext, out: AudioNode) => void,
+    side = 0,
+    crossing = 0,
+  ): void {
     if (this.silent) return;
     this.ctx ??= new AudioContext({ latencyHint: 'interactive' });
     const { ctx } = this;
@@ -284,7 +388,16 @@ export class Sfx {
     // An audio device held open costs power, so let go of it between sounds.
     window.clearTimeout(this.suspendTimer);
     this.suspendTimer = window.setTimeout(() => void ctx.suspend(), IDLE_SUSPEND_MS);
-    if (ctx.state === 'running') schedule(ctx, input);
-    else void ctx.resume().then(() => schedule(ctx, input));
+    const start = (): void => {
+      if (side === 0 || this.spread === 0) return schedule(ctx, input);
+      const panner = ctx.createStereoPanner();
+      const from = side * this.spread;
+      panner.pan.setValueAtTime(from, ctx.currentTime);
+      if (crossing > 0) panner.pan.linearRampToValueAtTime(-from, ctx.currentTime + crossing);
+      panner.connect(input);
+      schedule(ctx, panner);
+    };
+    if (ctx.state === 'running') start();
+    else void ctx.resume().then(start);
   }
 }

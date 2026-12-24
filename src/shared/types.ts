@@ -13,7 +13,16 @@ export interface OverlayEvent {
   session: string;
   state: WhipperState;
   label?: string;
+  /** Name of the folder the session works in, in plain ASCII. */
+  project?: string;
+  /** What the bot should hold while it works. */
+  activity?: Activity;
+  /** You just sent a prompt, so the clock starts again. */
+  newTurn?: boolean;
 }
+
+/** Work that looks like something other than typing. */
+export type Activity = 'read' | 'web';
 
 /** Longest label the speech bubble can show without leaving the scene. */
 export const MAX_LABEL_LENGTH = 20;
@@ -21,29 +30,37 @@ export const MAX_LABEL_LENGTH = 20;
 export const VOLUMES = ['low', 'medium', 'high'] as const;
 export type Volume = (typeof VOLUMES)[number];
 
-export interface SoundSettings {
+export const WEAPONS = ['whip', 'feather', 'keyboard', 'fish'] as const;
+export type Weapon = (typeof WEAPONS)[number];
+
+/** Everything the renderer needs to know about the user's choices. */
+export interface OverlaySettings {
   /** Silences everything below as well. */
   muted: boolean;
+  /** It is a quiet hour, which silences the overlay just like `muted`. */
+  quiet: boolean;
   volume: Volume;
   /** The beeps the characters talk in. */
   voice: boolean;
   /** A tick for every key the bot hits. */
   typing: boolean;
+  weapon: Weapon;
 }
 
 /**
- * Logical scene size in art pixels, and how many CSS pixels each one covers. The scene is as
- * wide as the screen; this is the least it needs to fit both characters.
+ * Logical scene size in art pixels, and how many CSS pixels each one covers at each
+ * size. The scene is as wide as the screen; this is the least it needs to fit both characters.
  */
 export const MIN_SCENE_WIDTH = 160;
 export const SCENE_HEIGHT = 100;
-export const SCENE_SCALE = 2;
+export const SCENE_SCALES = { small: 1.5, medium: 2, large: 3 } as const;
+export type Size = keyof typeof SCENE_SCALES;
 
 /** Optional external sprite sheets as data URLs; null means "use the built-in art". */
 export type SpriteSources = Record<'dev' | Agent, string | null>;
 
 export interface InitPayload {
-  sound: SoundSettings;
+  settings: OverlaySettings;
   sprites: SpriteSources;
   /** What each session is busy with or waiting for, oldest first, to resume after a reload. */
   lastEvents: OverlayEvent[];
@@ -53,7 +70,13 @@ export interface InitPayload {
 export interface WhipperApi {
   init(): Promise<InitPayload>;
   onEvent(listener: (event: OverlayEvent) => void): void;
-  onSound(listener: (sound: SoundSettings) => void): void;
+  onSettings(listener: (settings: OverlaySettings) => void): void;
+  /** A question has been waiting for a while. */
+  onReminder(listener: (event: OverlayEvent) => void): void;
+  onAchievement(listener: (title: string) => void): void;
+  /** For the statistics: a hit with its combo count, or a coffee that ended a strike or not. */
+  recordHit(combo: number): void;
+  recordCoffee(endedStrike: boolean): void;
   setInteractive(interactive: boolean): void;
   dragStart(): void;
   dragMove(): void;
@@ -65,7 +88,11 @@ export interface WhipperApi {
 export const IPC = {
   init: 'whipper:init',
   event: 'whipper:event',
-  sound: 'whipper:sound',
+  settings: 'whipper:settings',
+  reminder: 'whipper:reminder',
+  achievement: 'whipper:achievement',
+  recordHit: 'whipper:record-hit',
+  recordCoffee: 'whipper:record-coffee',
   setInteractive: 'whipper:set-interactive',
   dragStart: 'whipper:drag-start',
   dragMove: 'whipper:drag-move',

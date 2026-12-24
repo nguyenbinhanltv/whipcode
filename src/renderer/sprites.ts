@@ -1,4 +1,5 @@
 import type { Agent } from '../shared/types';
+import type { Outfit } from './seasons';
 
 /**
  * Sprite sheets. Both characters are drawn in code onto a sheet that has exactly the
@@ -222,14 +223,32 @@ const DEV = {
   white: '#ffffff',
 };
 
-function drawDevFrame(rect: Rect, name: DevAnimation, frame: number): void {
+/** Red silk with white trousers for Tet. */
+const DEV_TET: typeof DEV = {
+  ...DEV,
+  hoodie: '#c8202f',
+  hoodieLight: '#e2434a',
+  hoodieDark: '#95121f',
+  jeans: '#f4ead2',
+  white: '#ffd166',
+};
+
+export interface DevLook {
+  outfit: Outfit;
+  /** Whether the hand holds the handle of the whip. */
+  handle: boolean;
+}
+
+function drawDevFrame(look: DevLook, rect: Rect, name: DevAnimation, frame: number): void {
+  const tet = look.outfit === 'tet';
+  const cloth = tet ? DEV_TET : DEV;
   const breath = name === 'idle' && (frame === 1 || frame === 2) ? 1 : 0;
   const lean = { idle: 0, windup: -1, crack: 2, recover: 1 }[name];
   const flutter = frame % 2;
 
   // Legs and shoes stay planted while the rest of the body moves.
-  rect(18, 45, 7, 9, DEV.jeans);
-  rect(28, 45, 7, 9, DEV.jeans);
+  rect(18, 45, 7, 9, cloth.jeans);
+  rect(28, 45, 7, 9, cloth.jeans);
   rect(16, 53, 9, 3, DEV.shoe);
   rect(28, 53, 10, 3, DEV.shoe);
   rect(16, 56, 9, 1, DEV.shoeSole);
@@ -238,8 +257,8 @@ function drawDevFrame(rect: Rect, name: DevAnimation, frame: number): void {
   const body: Rect = (x, y, w, h, c) => rect(x + lean, y + breath, w, h, c);
 
   // Mug arm (viewer's left). The mug survives every whip.
-  body(12, 31, 6, 6, DEV.hoodieDark);
-  body(10, 36, 5, 4, DEV.hoodieDark);
+  body(12, 31, 6, 6, cloth.hoodieDark);
+  body(10, 36, 5, 4, cloth.hoodieDark);
   body(7, 38, 4, 3, DEV.skin);
   body(4, 33, 6, 7, DEV.white);
   body(4, 38, 6, 2, '#d5d8e2');
@@ -247,33 +266,41 @@ function drawDevFrame(rect: Rect, name: DevAnimation, frame: number): void {
   body(6, 35, 2, 2, DEV.band);
 
   // Torso.
-  body(17, 30, 19, 15, DEV.hoodie);
-  body(17, 30, 3, 15, DEV.hoodieDark);
-  body(17, 43, 19, 2, DEV.hoodieDark);
-  body(33, 31, 3, 11, DEV.hoodieLight);
-  body(21, 38, 12, 5, DEV.hoodieDark);
-  body(22, 38, 10, 4, DEV.hoodie);
-  body(23, 31, 1, 4, DEV.white);
-  body(29, 31, 1, 3, DEV.white);
+  body(17, 30, 19, 15, cloth.hoodie);
+  body(17, 30, 3, 15, cloth.hoodieDark);
+  body(17, 43, 19, 2, cloth.hoodieDark);
+  body(33, 31, 3, 11, cloth.hoodieLight);
+  body(21, 38, 12, 5, cloth.hoodieDark);
+  body(22, 38, 10, 4, cloth.hoodie);
+  body(23, 31, 1, 4, cloth.white);
+  body(29, 31, 1, 3, cloth.white);
+  if (tet) {
+    // The long front panel of the ao dai, with gold flowers.
+    body(19, 45, 15, 7, cloth.hoodie);
+    body(19, 45, 2, 7, cloth.hoodieDark);
+    for (const [x, y] of [[21, 36], [30, 35], [25, 41], [31, 45], [23, 48]] as const) {
+      body(x, y, 2, 2, cloth.white);
+    }
+  }
 
   // Whip arm (viewer's right).
   if (name === 'idle') {
-    body(36, 31, 5, 10, DEV.hoodieLight);
+    body(36, 31, 5, 10, cloth.hoodieLight);
     body(37, 41, 4, 3, DEV.skin);
-    rect(38, 44 + breath, 3, 2, DEV.leatherLight);
-    rect(40, 46, 3, 2, DEV.leather);
+    if (look.handle) rect(38, 44 + breath, 3, 2, DEV.leatherLight);
+    if (look.handle) rect(40, 46, 3, 2, DEV.leather);
   } else if (name === 'crack') {
-    body(36, 31, 13, 5, DEV.hoodieLight);
-    body(36, 35, 13, 1, DEV.hoodie);
+    body(36, 31, 13, 5, cloth.hoodieLight);
+    body(36, 35, 13, 1, cloth.hoodie);
     body(49, 31, 4, 5, DEV.skin);
-    body(53, 32, 6, 2, DEV.leather);
-    body(53, 32, 2, 2, DEV.leatherLight);
+    if (look.handle) body(53, 32, 6, 2, DEV.leather);
+    if (look.handle) body(53, 32, 2, 2, DEV.leatherLight);
   } else if (name === 'recover') {
-    body(36, 31, 7, 5, DEV.hoodieLight);
-    body(41, 34, 6, 5, DEV.hoodieLight);
+    body(36, 31, 7, 5, cloth.hoodieLight);
+    body(41, 34, 6, 5, cloth.hoodieLight);
     body(47, 37, 4, 4, DEV.skin);
-    body(51, 39, 3, 2, DEV.leatherLight);
-    body(53, 41, 3, 2, DEV.leather);
+    if (look.handle) body(51, 39, 3, 2, DEV.leatherLight);
+    if (look.handle) body(53, 41, 3, 2, DEV.leather);
   }
 
   // Head.
@@ -296,6 +323,7 @@ function drawDevFrame(rect: Rect, name: DevAnimation, frame: number): void {
     [35, 2, 4],
     [39, 4, 3],
   ] as const) {
+    if (look.outfit === 'santa') break; // tucked under the hat
     head(x, y, 2, h, DEV.hair);
     head(x + 1, y + 2, 1, 3, DEV.hairLight);
   }
@@ -312,6 +340,14 @@ function drawDevFrame(rect: Rect, name: DevAnimation, frame: number): void {
   head(2, 14 + flutter * 2, 3, 2, DEV.band);
   head(5, 16 - flutter, 2, 3, DEV.bandDark);
   head(3, 18 - flutter, 2, 3, DEV.bandDark);
+
+  if (look.outfit === 'santa') {
+    head(10, 7, 33, 3, DEV.white);
+    head(13, 3, 27, 4, DEV.band);
+    head(17, 1, 16, 2, DEV.band);
+    head(10, 2, 7, 3, DEV.bandDark);
+    head(6, 4, 5, 5, DEV.white);
+  }
 
   // Face, looking toward Claude.
   const shout = name === 'crack';
@@ -342,12 +378,12 @@ function drawDevFrame(rect: Rect, name: DevAnimation, frame: number): void {
 
   // The raised arm goes in front of the head.
   if (name === 'windup') {
-    body(36, 31, 9, 5, DEV.hoodieLight);
-    body(46, 16, 5, 18, DEV.hoodieLight);
-    body(44, 32, 6, 4, DEV.hoodieLight);
+    body(36, 31, 9, 5, cloth.hoodieLight);
+    body(46, 16, 5, 18, cloth.hoodieLight);
+    body(44, 32, 6, 4, cloth.hoodieLight);
     body(46, 11, 5, 5, DEV.skin);
-    body(46, 8, 3, 3, DEV.leatherLight);
-    body(45, 5, 2, 3, DEV.leather);
+    if (look.handle) body(46, 8, 3, 3, DEV.leatherLight);
+    if (look.handle) body(45, 5, 2, 3, DEV.leather);
   }
 }
 
@@ -368,7 +404,13 @@ const BOT = {
   spark: '#ffd166',
 };
 
-function drawBotFrame(agent: Agent, rect: Rect, name: BotAnimation, frame: number): void {
+function drawBotFrame(
+  agent: Agent,
+  outfit: Outfit,
+  rect: Rect,
+  name: BotAnimation,
+  frame: number,
+): void {
   const paint = BOT_COLORS[agent];
   const bob = {
     idle: frame === 1 || frame === 2 ? 1 : 0,
@@ -388,11 +430,13 @@ function drawBotFrame(agent: Agent, rect: Rect, name: BotAnimation, frame: numbe
     rect(32, 39, 7, 4, paint.dark);
   }
 
-  // Antenna with a four-point spark.
-  body(27, 8, 2, 5, paint.dark);
-  body(27, 2, 2, 6, BOT.spark);
-  body(25, 4, 6, 2, BOT.spark);
-  body(27, 4, 2, 2, BOT.white);
+  if (outfit === 'plain') {
+    // Antenna with a four-point spark.
+    body(27, 8, 2, 5, paint.dark);
+    body(27, 2, 2, 6, BOT.spark);
+    body(25, 4, 6, 2, BOT.spark);
+    body(27, 4, 2, 2, BOT.white);
+  }
 
   // Rounded body. Squashed rows are clipped at the desk line below.
   const bottom = 40 - bob;
@@ -403,6 +447,20 @@ function drawBotFrame(agent: Agent, rect: Rect, name: BotAnimation, frame: numbe
   body(40, 16, 4, bottom - 16, paint.dark);
   body(41, 14, 2, 2, paint.dark);
   body(12, 36, 32, bottom - 36, paint.dark);
+  if (outfit === 'santa') {
+    body(14, 11, 28, 4, BOT.white);
+    body(17, 7, 22, 4, DEV.band);
+    body(21, 4, 15, 3, DEV.band);
+    body(27, 2, 9, 2, DEV.band);
+    body(35, 3, 5, 4, DEV.bandDark);
+    body(38, 6, 5, 5, BOT.white);
+  } else if (outfit === 'tet') {
+    // Non la, the conical palm hat.
+    for (let row = 0; row < 12; row++) {
+      const half = 2 + Math.round(row * 1.75);
+      body(28 - half, 3 + row, half * 2, 1, row % 3 === 2 ? '#cfae72' : '#ecd6a0');
+    }
+  }
   // Ear caps, which raised arms would cover.
   if (!armsUp) {
     body(9, 20, 3, 8, BOT.white);
@@ -514,10 +572,12 @@ function drawBotFace(body: Rect, name: BotAnimation, frame: number): void {
   }
 }
 
-export function drawDevSheet(): HTMLCanvasElement {
-  return renderSheet(DEV_LAYOUT, drawDevFrame);
+export function drawDevSheet(look: DevLook): HTMLCanvasElement {
+  return renderSheet(DEV_LAYOUT, (rect, name, frame) => drawDevFrame(look, rect, name, frame));
 }
 
-export function drawBotSheet(agent: Agent): HTMLCanvasElement {
-  return renderSheet(BOT_LAYOUT, (rect, name, frame) => drawBotFrame(agent, rect, name, frame));
+export function drawBotSheet(agent: Agent, outfit: Outfit): HTMLCanvasElement {
+  return renderSheet(BOT_LAYOUT, (rect, name, frame) =>
+    drawBotFrame(agent, outfit, rect, name, frame),
+  );
 }

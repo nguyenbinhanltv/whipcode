@@ -1,6 +1,15 @@
-import { Menu, Tray, nativeImage, type NativeImage } from 'electron';
-import { VOLUMES, type SoundSettings } from '../shared/types';
-import { WHIP_ACCELERATOR } from './hotkey';
+import { isDeepStrictEqual } from 'node:util';
+import {
+  Menu,
+  Tray,
+  nativeImage,
+  type MenuItemConstructorOptions,
+  type NativeImage,
+} from 'electron';
+import { AGENTS, VOLUMES, WEAPONS, type Agent } from '../shared/types';
+import { TARGETS, type HookStatus } from './hook-installer';
+import type { QuietHours } from './quiet-hours';
+import { DEFAULT_HOTKEY, OPACITIES, SIZES, type StoreData } from './store';
 
 /** `#` body, `o` face, `.` empty. Drawn in code so the app ships without image files. */
 const ICON = [
@@ -64,21 +73,52 @@ function trayImage(): NativeImage {
 
 export interface TrayState {
   visible: boolean;
-  sound: SoundSettings;
-  alwaysOnTop: boolean;
+  settings: StoreData;
+  /** It is a quiet hour right now. */
+  quiet: boolean;
   /** One line about the hook server, e.g. its address or why it is not running. */
   hookStatus: string;
   hotkeyActive: boolean;
+  hooks: Record<Agent, HookStatus>;
+  stats: { lines: string[]; unlocked: string[]; locked: { title: string; how: string }[] };
+  /** Null when the system cannot open this copy at login. */
+  openAtLogin: boolean | null;
 }
 
 export interface TrayActions {
   toggleVisible(): void;
   whip(): void;
-  setSound(change: Partial<SoundSettings>): void;
+  change(settings: Partial<StoreData>): void;
   resetPosition(): void;
-  toggleAlwaysOnTop(): void;
+  connect(agent: Agent): void;
+  toggleOpenAtLogin(): void;
+  editSettings(): void;
+  checkForUpdates(): void;
   quit(): void;
 }
+
+/** Shortcuts to pick from. Any other one can go into the settings file. */
+const HOTKEYS = [DEFAULT_HOTKEY, 'CommandOrControl+Shift+X', 'CommandOrControl+Alt+W', 'F8'];
+
+const QUIET_HOURS: readonly QuietHours[] = [
+  { from: '22:00', to: '07:00' },
+  { from: '18:00', to: '09:00' },
+  { from: '09:00', to: '17:00' },
+];
+
+const HOOK_LABELS: Record<HookStatus, string> = {
+  missing: 'not installed',
+  off: 'connect...',
+  on: 'connected',
+  outdated: 'update...',
+  broken: 'settings file has an error',
+};
+
+const capitalise = (word: string): string => `${word.charAt(0).toUpperCase()}${word.slice(1)}`;
+
+/** `CommandOrControl+Shift+W` the way the system writes it. */
+const readable = (accelerator: string): string =>
+  accelerator.replace('CommandOrControl', process.platform === 'darwin' ? 'Cmd' : 'Ctrl');
 
 export class AppTray {
   private readonly tray: Tray;
@@ -92,7 +132,36 @@ export class AppTray {
 
   update(state: TrayState): void {
     const { actions } = this;
-    const { muted, volume, voice, typing } = state.sound;
+    const { settings, stats } = state;
+    const { muted, volume, voice, typing, weapon, size, opacity, hotkey, quietHours } = settings;
+
+    /** A group of radio items, one of which is on. */
+    const choose = <T>(
+      options: readonly T[],
+      current: T,
+      label: (option: T) => string,
+      pick: (option: T) => Partial<StoreData>,
+    ): MenuItemConstructorOptions[] =>
+      options.map((option) => ({
+        label: label(option),
+        type: 'radio',
+        checked: isDeepStrictEqual(option, current),
+        click: () => actions.change(pick(option)),
+      }));
+    const toggle = (
+      label: string,
+      checked: boolean,
+      change: Partial<StoreData>,
+    ): MenuItemConstructorOptions => ({
+      label,
+      type: 'checkbox',
+      checked,
+      click: () => actions.change(change),
+    });
+    /** Offers the presets, plus whatever the user wrote into the settings file. */
+    const withCurrent = <T>(options: readonly T[], current: T): readonly T[] =>
+      options.some((option) => isDeepStrictEqual(option, current)) ? options : [...options, current];
+
     this.tray.setContextMenu(
       Menu.buildFromTemplate([
         {
@@ -102,48 +171,105 @@ export class AppTray {
         {
           label: 'Trigger Whip',
           // Display only: the global shortcut does the work.
-          ...(state.hotkeyActive
-            ? { accelerator: WHIP_ACCELERATOR, registerAccelerator: false }
-            : {}),
+          ...(state.hotkeyActive ? { accelerator: hotkey, registerAccelerator: false } : {}),
           click: () => actions.whip(),
+        },
+        {
+          label: 'Weapon',
+          submenu: choose(WEAPONS, weapon, capitalise, (next) => ({ weapon: next })),
         },
         { type: 'separator' },
         {
           label: muted ? 'Unmute Sound' : 'Mute Sound',
-          click: () => actions.setSound({ muted: !muted }),
+          click: () => actions.change({ muted: !muted }),
         },
         {
-          label: 'Volume',
-          enabled: !muted,
-          submenu: VOLUMES.map((level) => ({
-            label: `${level.charAt(0).toUpperCase()}${level.slice(1)}`,
-            type: 'radio' as const,
-            checked: level === volume,
-            click: () => actions.setSound({ volume: level }),
-          })),
+          label: state.quiet ? 'Sound (quiet hours now)' : 'Sound',
+          submenu: [
+            ...choose(VOLUMES, volume, (v) => `${capitalise(v)} Volume`, (v) => ({ volume: v })),
+            { type: 'separator' },
+            toggle('Beep Voices', voice, { voice: !voice }),
+            toggle('Typing Sound', typing, { typing: !typing }),
+            { type: 'separator' },
+            ...choose<QuietHours | null>(
+              withCurrent([null, ...QUIET_HOURS], quietHours),
+              quietHours,
+              (hours) => (hours ? `Quiet from ${hours.from} to ${hours.to}` : 'No Quiet Hours'),
+              (hours) => ({ quietHours: hours }),
+            ),
+          ],
         },
         {
-          label: 'Beep Voices',
-          type: 'checkbox',
-          enabled: !muted,
-          checked: voice,
-          click: () => actions.setSound({ voice: !voice }),
+          label: 'Look',
+          submenu: [
+            ...choose(SIZES, size, capitalise, (next) => ({ size: next })),
+            { type: 'separator' },
+            ...choose(
+              withCurrent(OPACITIES, opacity),
+              opacity,
+              (percent) => `${percent}% Opaque`,
+              (percent) => ({ opacity: percent }),
+            ),
+            { type: 'separator' },
+            toggle('Always on Top', settings.alwaysOnTop, { alwaysOnTop: !settings.alwaysOnTop }),
+            toggle('Hide from Screen Recording', settings.hideFromCapture, {
+              hideFromCapture: !settings.hideFromCapture,
+            }),
+            { label: 'Reset Position', click: () => actions.resetPosition() },
+          ],
         },
         {
-          label: 'Typing Sound',
-          type: 'checkbox',
-          enabled: !muted,
-          checked: typing,
-          click: () => actions.setSound({ typing: !typing }),
+          label: 'Shortcut',
+          submenu: choose(
+            withCurrent([...HOTKEYS, ''], hotkey),
+            hotkey,
+            (keys) =>
+              keys === ''
+                ? 'Off'
+                : keys === hotkey && !state.hotkeyActive
+                  ? `${readable(keys)} (not available)`
+                  : readable(keys),
+            (keys) => ({ hotkey: keys }),
+          ),
         },
         { type: 'separator' },
         {
-          label: 'Always on Top',
-          type: 'checkbox',
-          checked: state.alwaysOnTop,
-          click: () => actions.toggleAlwaysOnTop(),
+          label: 'Connect Agents',
+          submenu: AGENTS.map((agent) => ({
+            label: `${TARGETS[agent].name}: ${HOOK_LABELS[state.hooks[agent]]}`,
+            type: 'checkbox' as const,
+            checked: state.hooks[agent] === 'on',
+            enabled: state.hooks[agent] !== 'missing' && state.hooks[agent] !== 'broken',
+            click: () => actions.connect(agent),
+          })),
         },
-        { label: 'Reset Position', click: () => actions.resetPosition() },
+        {
+          label: 'Stats',
+          submenu: [
+            ...stats.lines.map((label) => ({ label, enabled: false })),
+            { type: 'separator' as const },
+            ...stats.unlocked.map((label) => ({
+              label,
+              type: 'checkbox' as const,
+              checked: true,
+              enabled: false,
+            })),
+            ...stats.locked.map(({ title, how }) => ({ label: `${title}: ${how}`, enabled: false })),
+          ],
+        },
+        { type: 'separator' },
+        ...(state.openAtLogin === null
+          ? []
+          : [
+              {
+                label: 'Open at Login',
+                type: 'checkbox' as const,
+                checked: state.openAtLogin,
+                click: () => actions.toggleOpenAtLogin(),
+              },
+            ]),
+        { label: 'Edit Settings File...', click: () => actions.editSettings() },
+        { label: 'Check for Updates...', click: () => actions.checkForUpdates() },
         { type: 'separator' },
         { label: state.hookStatus, enabled: false },
         { label: 'Quit', click: () => actions.quit() },
