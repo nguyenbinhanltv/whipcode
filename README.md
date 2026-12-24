@@ -96,7 +96,8 @@ Run `pnpm dist` on the system you are building for.
 - **Coffee:** whip too much in a short time and the bot goes on strike. Right-click it, or use the cup in
   the toolbar, to make up. Otherwise it calms down after two minutes. A strike is only for show: your
   agents keep working.
-- **Move, mute or hide:** hover a character to show the toolbar. Drag the dotted handle up or
+- **Move, mute, settings or hide:** hover a character to show the toolbar. The gear opens the settings, also when a
+  full-screen app hides the menu bar. Drag the dotted handle up or
   down, or onto another display. The position is remembered.
 - **Several sessions at once:** up to three sessions get a bot and a desk of their own. Click a bot to whip
   that one; the shortcut picks the one that needs you most. When there are more sessions than desks, a small

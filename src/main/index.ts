@@ -673,6 +673,7 @@ async function main(): Promise<void> {
       showWaiting();
     },
   );
+  ipcMain.on(IPC.openSettings, () => settingsWindow.open());
   ipcMain.on(IPC.hide, () => overlay.hide());
 
   // Only the journal window may ask for the journal.

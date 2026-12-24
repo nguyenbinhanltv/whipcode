@@ -30,6 +30,7 @@ const BUTTON_TITLES: Record<string, Text> = {
   whip: 'Whip the bot',
   coffee: 'Bring the bot a coffee',
   mute: 'Mute',
+  settings: 'Settings...',
   hide: 'Hide (show again from the tray)',
 };
 
@@ -293,6 +294,7 @@ export function wireMouse(
   byId('whip', HTMLButtonElement).addEventListener('click', () => onWhip());
   byId('coffee', HTMLButtonElement).addEventListener('click', onCoffee);
   muteButton.addEventListener('click', () => api.toggleMute());
+  byId('settings', HTMLButtonElement).addEventListener('click', () => api.openSettings());
   byId('hide', HTMLButtonElement).addEventListener('click', () => {
     toolbar.classList.remove('visible');
     setInteractive(false);

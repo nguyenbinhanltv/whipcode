@@ -437,6 +437,7 @@ export interface WhipperApi {
   dragMove(): void;
   dragEnd(): void;
   toggleMute(): void;
+  openSettings(): void;
   hide(): void;
 }
 
@@ -518,6 +519,7 @@ export const IPC = {
   dragMove: 'whipper:drag-move',
   dragEnd: 'whipper:drag-end',
   toggleMute: 'whipper:toggle-mute',
+  openSettings: 'whipper:open-settings',
   hide: 'whipper:hide',
   settingsLoad: 'settings:load',
   settingsPayload: 'settings:payload',

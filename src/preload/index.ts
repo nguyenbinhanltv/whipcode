@@ -68,6 +68,7 @@ const api: WhipperApi = {
   dragMove: () => ipcRenderer.send(IPC.dragMove),
   dragEnd: () => ipcRenderer.send(IPC.dragEnd),
   toggleMute: () => ipcRenderer.send(IPC.toggleMute),
+  openSettings: () => ipcRenderer.send(IPC.openSettings),
   hide: () => ipcRenderer.send(IPC.hide),
 };
 

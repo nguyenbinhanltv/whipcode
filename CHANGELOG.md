@@ -2,6 +2,12 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.13.1] - 2026-12-24
+
+### Added
+
+- A gear in the toolbar over the characters opens the settings, also when a full-screen app hides the menu bar
+
 ## [0.13.0] - 2026-12-24
 
 ### Added
@@ -222,6 +228,7 @@ Not published as a release.
 - A local hook server that follows Claude Code, Codex, Grok Build and Antigravity, with one state per session
 - Generated sounds and beep voices
 
+[0.13.1]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.13.1
 [0.13.0]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.13.0
 [0.12.0]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.12.0
 [0.11.0]: https://github.com/nguyenbinhanltv/whipcode/releases/tag/v0.11.0
