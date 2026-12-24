@@ -1,0 +1,67 @@
+# Contributing
+
+Bug reports, ideas and pull requests are welcome.
+
+## Report a bug
+
+[Open an issue](https://github.com/nguyenbinhanltv/whipcode/issues/new) and include:
+
+- your system and its version, and the version of the app you installed, such as 0.2.0
+- what you did, what you expected and what happened instead
+- for a problem with hooks: which agent and version you use, and the line about hooks above **Quit** in the
+  menu
+
+Remove private paths, project names and tokens from anything you paste.
+
+## Set up
+
+You need [Node.js](https://nodejs.org) 22.12 or newer and [pnpm](https://pnpm.io/installation).
+
+```bash
+pnpm install
+pnpm dev
+```
+
+Quit the installed app first, because only one copy runs at a time. Both use the same settings.
+
+The [code map](README.md#code-map) in the README shows where things are.
+
+## Before you open a pull request
+
+Run the same checks as GitHub does on macOS and Windows:
+
+```bash
+pnpm build
+pnpm test
+pnpm smoke
+```
+
+Keep each pull request to one subject. If you change how something looks, add a screenshot or a short
+recording.
+
+## Rules of the project
+
+- **Visual only.** The app never sends keystrokes, signals or `Ctrl+C` to another program.
+- **Private.** Hook data stays on the computer, and only the fields the overlay needs are read. The app goes
+  online only when the user asks it to check for updates.
+- **Small.** No runtime dependencies. Art, icons and sounds are drawn and generated in code, so there are no
+  audio files, and image files only for the installer icon and the documentation.
+- **Careful with other people's files.** Changes to an agent's settings keep everything that is not ours and
+  leave a backup.
+
+## Add another coding agent
+
+1. Add its name to `AGENTS` in `src/shared/types.ts`. `pnpm typecheck` then lists the places that need an entry
+   for it, such as its colours, its voice and where its hook file goes.
+2. Add its hook file to `hooks/`, and send the hooks to `/hook/<agent>`.
+3. If its events or tools have new names, map them in `src/main/agent-hooks.ts` and add tests for them.
+4. Add it to the tables in the README, and say whether you tried it in the real agent.
+
+## Make a release
+
+1. Change `version` in `package.json` and add a section to [`CHANGELOG.md`](CHANGELOG.md).
+2. Push a tag with the same version, such as `v0.3.0`. GitHub builds the installers and adds them to the release.
+
+## Licence
+
+By contributing, you agree that your work is published under the [MIT licence](LICENSE).

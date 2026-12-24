@@ -2,6 +2,22 @@
   "name": "claude-whipper",
   "version": "0.2.0",
   "description": "A tiny pixel-art desktop overlay: a dev on a deadline, a whip, and a very busy coding agent.",
+  "keywords": [
+    "electron",
+    "overlay",
+    "pixel-art",
+    "claude-code",
+    "codex",
+    "coding-agents"
+  ],
+  "homepage": "https://github.com/nguyenbinhanltv/whipcode#readme",
+  "bugs": "https://github.com/nguyenbinhanltv/whipcode/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nguyenbinhanltv/whipcode.git"
+  },
+  "author": "nguyenbinhanltv",
+  "license": "MIT",
   "private": true,
   "main": "dist/main/index.js",
   "packageManager": "pnpm@9.15.9",
@@ -59,10 +75,5 @@
     "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
     "typescript": "^7.1.2"
-  },
-  "license": "MIT",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/nguyenbinhanltv/whipcode.git"
   }
 }

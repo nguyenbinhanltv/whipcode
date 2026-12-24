@@ -1,5 +1,9 @@
 # claude-whipper
 
+[![Build](https://github.com/nguyenbinhanltv/whipcode/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/nguyenbinhanltv/whipcode/actions/workflows/build.yml)
+[![Latest release](https://img.shields.io/github/v/release/nguyenbinhanltv/whipcode)](https://github.com/nguyenbinhanltv/whipcode/releases/latest)
+[![MIT licence](https://img.shields.io/github/license/nguyenbinhanltv/whipcode)](LICENSE)
+
 ![A dev whips a robot, which types faster, asks a question and celebrates](docs/demo.gif)
 
 A tiny pixel-art overlay for your desktop. At the left edge of the screen, a dev in a `DEADLINE`
@@ -215,6 +219,15 @@ To use your own characters, see [`assets/README.md`](assets/README.md).
 
 There are no runtime dependencies. All art, icons and sounds are generated in code.
 
+## Contribute
+
+Bug reports, ideas and pull requests are welcome. [`CONTRIBUTING.md`](CONTRIBUTING.md) explains how to set up
+the project and what to check first, and [`CHANGELOG.md`](CHANGELOG.md) lists what changed in each version.
+
 ## Licence
 
-[MIT](LICENSE)
+[MIT](LICENSE), © 2026 nguyenbinhanltv. You may use, change and share it, also commercially, as long as you keep
+the licence text.
+
+This is an unofficial fan project. It is not made or endorsed by the companies behind Claude, Codex, Grok or
+Antigravity, whose names belong to their owners.
