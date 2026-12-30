@@ -84,4 +84,4 @@ pull request that only changes that text is very welcome.
 
 ## Licence
 
-By contributing, you agree that your work is published under the [MIT licence](LICENSE).
+By contributing, you agree that your work is published under the [Apache License 2.0](LICENSE).

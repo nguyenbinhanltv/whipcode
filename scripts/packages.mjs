@@ -94,7 +94,7 @@ PublisherUrl: https://github.com/nguyenbinhanltv
 PublisherSupportUrl: ${HOME}/issues
 PackageName: Claude Whipper
 PackageUrl: ${HOME}
-License: MIT
+License: Apache-2.0
 LicenseUrl: ${HOME}/blob/main/LICENSE
 ShortDescription: ${ABOUT}
 Tags:

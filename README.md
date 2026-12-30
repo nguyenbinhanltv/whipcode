@@ -2,7 +2,7 @@
 
 [![Build](https://github.com/nguyenbinhanltv/whipcode/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/nguyenbinhanltv/whipcode/actions/workflows/build.yml)
 [![Latest release](https://img.shields.io/github/v/release/nguyenbinhanltv/whipcode)](https://github.com/nguyenbinhanltv/whipcode/releases/latest)
-[![MIT licence](https://img.shields.io/github/license/nguyenbinhanltv/whipcode)](LICENSE)
+[![Apache 2.0 licence](https://img.shields.io/github/license/nguyenbinhanltv/whipcode)](LICENSE)
 
 ![A dev whips three robots at their desks. They type, count their tasks, ask a question and celebrate](docs/demo.gif)
 
@@ -523,8 +523,9 @@ the project and what to check first, and [`CHANGELOG.md`](CHANGELOG.md) lists wh
 
 ## Licence
 
-[MIT](LICENSE), © 2026 nguyenbinhanltv. You may use, change and share it, also commercially, as long as you keep
-the licence text.
+[Apache License 2.0](LICENSE), © 2026 nguyenbinhanltv. You may use, change and share it, also commercially, as long as
+you keep the licence text and the [NOTICE](NOTICE), and say which files you changed. Versions up to 0.13.1 were released
+under the MIT licence.
 
 This is an unofficial fan project. It is not made or endorsed by the companies behind Claude, Codex, Grok,
 Antigravity, Cursor, GitHub Copilot or OpenCode, whose names belong to their owners.
