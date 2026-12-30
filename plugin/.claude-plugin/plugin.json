@@ -7,7 +7,7 @@
   },
   "homepage": "https://github.com/nguyenbinhanltv/whipcode",
   "repository": "https://github.com/nguyenbinhanltv/whipcode",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "keywords": [
     "overlay",
     "notifications",

@@ -17,7 +17,7 @@
     "url": "git+https://github.com/nguyenbinhanltv/whipcode.git"
   },
   "author": "nguyenbinhanltv",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "private": true,
   "main": "dist/main/index.js",
   "packageManager": "pnpm@9.15.9",
